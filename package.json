@@ -1,7 +1,7 @@
 {
   "name": "lichess-tv",
   "author": "CATEIN",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "keywords": [
     "pebble-app"
   ],
@@ -16,7 +16,8 @@
       "configurable"
     ],
     "targetPlatforms": [
-      "emery"
+      "emery",
+      "gabbro"
     ],
     "watchapp": {
       "watchface": false
@@ -39,7 +40,6 @@
       "BlackPatron",
       "ActiveColor",
       "LastMove",
-      "BoardHighlight",
       "WristFlickEnabled",
       "CheckStream",
       "StreamAlive",
@@ -70,129 +70,1665 @@
       "StreamerListDone",
       "StreamerCount",
       "SelectedStreamer",
-      "StreamerActive"
+      "StreamerActive",
+      "BroadcastSubtitle",
+      "DarkMode",
+      "SyncSettings",
+      "PieceSet",
+      "EvalWhite",
+      "EvalBarFlags",
+      "EvalEngine",
+      "EvalText",
+      "BestMove",
+      "EvalLines",
+      "EvalDepth",
+      "ShowBestMove",
+      "EvalBusy",
+      "GameResult",
+      "GameQr",
+      "Backlight"
     ],
     "resources": {
       "media": [
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WK_BIG",
-          "file": "images/pieces/big/wK.png"
+          "name": "PIECES_CBURNETT_BIG",
+          "file": "images/pieces/big/cburnett.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WQ_BIG",
-          "file": "images/pieces/big/wQ.png"
+          "name": "PIECES_CBURNETT_BIGGEST",
+          "file": "images/pieces/biggest/cburnett.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WR_BIG",
-          "file": "images/pieces/big/wR.png"
+          "name": "PIECES_CBURNETT_SMALL",
+          "file": "images/pieces/small/cburnett.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WB_BIG",
-          "file": "images/pieces/big/wB.png"
+          "name": "PIECES_CBURNETT_ROUND",
+          "file": "images/pieces/round/cburnett.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WN_BIG",
-          "file": "images/pieces/big/wN.png"
+          "name": "PIECES_CBURNETT_ROUND_SMALL",
+          "file": "images/pieces/round_small/cburnett.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WP_BIG",
-          "file": "images/pieces/big/wP.png"
+          "name": "PIECES_ALPHA_BIG",
+          "file": "images/pieces/big/alpha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BK_BIG",
-          "file": "images/pieces/big/bK.png"
+          "name": "PIECES_ALPHA_BIGGEST",
+          "file": "images/pieces/biggest/alpha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BQ_BIG",
-          "file": "images/pieces/big/bQ.png"
+          "name": "PIECES_ALPHA_SMALL",
+          "file": "images/pieces/small/alpha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BR_BIG",
-          "file": "images/pieces/big/bR.png"
+          "name": "PIECES_ALPHA_ROUND",
+          "file": "images/pieces/round/alpha.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BB_BIG",
-          "file": "images/pieces/big/bB.png"
+          "name": "PIECES_ALPHA_ROUND_SMALL",
+          "file": "images/pieces/round_small/alpha.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BN_BIG",
-          "file": "images/pieces/big/bN.png"
+          "name": "PIECES_ANARCANDY_BIG",
+          "file": "images/pieces/big/anarcandy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BP_BIG",
-          "file": "images/pieces/big/bP.png"
+          "name": "PIECES_ANARCANDY_BIGGEST",
+          "file": "images/pieces/biggest/anarcandy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WK_BIGGEST",
-          "file": "images/pieces/biggest/wK.png"
+          "name": "PIECES_ANARCANDY_SMALL",
+          "file": "images/pieces/small/anarcandy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WQ_BIGGEST",
-          "file": "images/pieces/biggest/wQ.png"
+          "name": "PIECES_ANARCANDY_ROUND",
+          "file": "images/pieces/round/anarcandy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WR_BIGGEST",
-          "file": "images/pieces/biggest/wR.png"
+          "name": "PIECES_ANARCANDY_ROUND_SMALL",
+          "file": "images/pieces/round_small/anarcandy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WB_BIGGEST",
-          "file": "images/pieces/biggest/wB.png"
+          "name": "PIECES_CALIENTE_BIG",
+          "file": "images/pieces/big/caliente.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WN_BIGGEST",
-          "file": "images/pieces/biggest/wN.png"
+          "name": "PIECES_CALIENTE_BIGGEST",
+          "file": "images/pieces/biggest/caliente.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_WP_BIGGEST",
-          "file": "images/pieces/biggest/wP.png"
+          "name": "PIECES_CALIENTE_SMALL",
+          "file": "images/pieces/small/caliente.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BK_BIGGEST",
-          "file": "images/pieces/biggest/bK.png"
+          "name": "PIECES_CALIENTE_ROUND",
+          "file": "images/pieces/round/caliente.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BQ_BIGGEST",
-          "file": "images/pieces/biggest/bQ.png"
+          "name": "PIECES_CALIENTE_ROUND_SMALL",
+          "file": "images/pieces/round_small/caliente.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BR_BIGGEST",
-          "file": "images/pieces/biggest/bR.png"
+          "name": "PIECES_CALIFORNIA_BIG",
+          "file": "images/pieces/big/california.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BB_BIGGEST",
-          "file": "images/pieces/biggest/bB.png"
+          "name": "PIECES_CALIFORNIA_BIGGEST",
+          "file": "images/pieces/biggest/california.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BN_BIGGEST",
-          "file": "images/pieces/biggest/bN.png"
+          "name": "PIECES_CALIFORNIA_SMALL",
+          "file": "images/pieces/small/california.png",
+          "targetPlatforms": [
+            "emery"
+          ]
         },
         {
           "type": "bitmap",
-          "name": "IMAGE_PIECE_BP_BIGGEST",
-          "file": "images/pieces/biggest/bP.png"
+          "name": "PIECES_CALIFORNIA_ROUND",
+          "file": "images/pieces/round/california.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CALIFORNIA_ROUND_SMALL",
+          "file": "images/pieces/round_small/california.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_BIG",
+          "file": "images/pieces/big/cardinal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_BIGGEST",
+          "file": "images/pieces/biggest/cardinal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_SMALL",
+          "file": "images/pieces/small/cardinal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_ROUND",
+          "file": "images/pieces/round/cardinal.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_ROUND_SMALL",
+          "file": "images/pieces/round_small/cardinal.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_BIG",
+          "file": "images/pieces/big/celtic.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_BIGGEST",
+          "file": "images/pieces/biggest/celtic.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_SMALL",
+          "file": "images/pieces/small/celtic.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_ROUND",
+          "file": "images/pieces/round/celtic.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_ROUND_SMALL",
+          "file": "images/pieces/round_small/celtic.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_BIG",
+          "file": "images/pieces/big/chess7.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_BIGGEST",
+          "file": "images/pieces/biggest/chess7.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_SMALL",
+          "file": "images/pieces/small/chess7.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_ROUND",
+          "file": "images/pieces/round/chess7.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_ROUND_SMALL",
+          "file": "images/pieces/round_small/chess7.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_BIG",
+          "file": "images/pieces/big/chessnut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_BIGGEST",
+          "file": "images/pieces/biggest/chessnut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_SMALL",
+          "file": "images/pieces/small/chessnut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_ROUND",
+          "file": "images/pieces/round/chessnut.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_ROUND_SMALL",
+          "file": "images/pieces/round_small/chessnut.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_BIG",
+          "file": "images/pieces/big/companion.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_BIGGEST",
+          "file": "images/pieces/biggest/companion.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_SMALL",
+          "file": "images/pieces/small/companion.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_ROUND",
+          "file": "images/pieces/round/companion.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_ROUND_SMALL",
+          "file": "images/pieces/round_small/companion.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_BIG",
+          "file": "images/pieces/big/cooke.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_BIGGEST",
+          "file": "images/pieces/biggest/cooke.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_SMALL",
+          "file": "images/pieces/small/cooke.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_ROUND",
+          "file": "images/pieces/round/cooke.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_ROUND_SMALL",
+          "file": "images/pieces/round_small/cooke.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_BIG",
+          "file": "images/pieces/big/disguised.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_BIGGEST",
+          "file": "images/pieces/biggest/disguised.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_SMALL",
+          "file": "images/pieces/small/disguised.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_ROUND",
+          "file": "images/pieces/round/disguised.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_ROUND_SMALL",
+          "file": "images/pieces/round_small/disguised.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_BIG",
+          "file": "images/pieces/big/dubrovny.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_BIGGEST",
+          "file": "images/pieces/biggest/dubrovny.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_SMALL",
+          "file": "images/pieces/small/dubrovny.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_ROUND",
+          "file": "images/pieces/round/dubrovny.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_ROUND_SMALL",
+          "file": "images/pieces/round_small/dubrovny.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_BIG",
+          "file": "images/pieces/big/fantasy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_BIGGEST",
+          "file": "images/pieces/biggest/fantasy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_SMALL",
+          "file": "images/pieces/small/fantasy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_ROUND",
+          "file": "images/pieces/round/fantasy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_ROUND_SMALL",
+          "file": "images/pieces/round_small/fantasy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_BIG",
+          "file": "images/pieces/big/firi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_BIGGEST",
+          "file": "images/pieces/biggest/firi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_SMALL",
+          "file": "images/pieces/small/firi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_ROUND",
+          "file": "images/pieces/round/firi.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_ROUND_SMALL",
+          "file": "images/pieces/round_small/firi.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_BIG",
+          "file": "images/pieces/big/fresca.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_BIGGEST",
+          "file": "images/pieces/biggest/fresca.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_SMALL",
+          "file": "images/pieces/small/fresca.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_ROUND",
+          "file": "images/pieces/round/fresca.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_ROUND_SMALL",
+          "file": "images/pieces/round_small/fresca.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_BIG",
+          "file": "images/pieces/big/gioco.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_BIGGEST",
+          "file": "images/pieces/biggest/gioco.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_SMALL",
+          "file": "images/pieces/small/gioco.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_ROUND",
+          "file": "images/pieces/round/gioco.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_ROUND_SMALL",
+          "file": "images/pieces/round_small/gioco.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_BIG",
+          "file": "images/pieces/big/governor.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_BIGGEST",
+          "file": "images/pieces/biggest/governor.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_SMALL",
+          "file": "images/pieces/small/governor.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_ROUND",
+          "file": "images/pieces/round/governor.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_ROUND_SMALL",
+          "file": "images/pieces/round_small/governor.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_BIG",
+          "file": "images/pieces/big/horsey.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_BIGGEST",
+          "file": "images/pieces/biggest/horsey.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_SMALL",
+          "file": "images/pieces/small/horsey.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_ROUND",
+          "file": "images/pieces/round/horsey.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_ROUND_SMALL",
+          "file": "images/pieces/round_small/horsey.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_BIG",
+          "file": "images/pieces/big/icpieces.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_BIGGEST",
+          "file": "images/pieces/biggest/icpieces.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_SMALL",
+          "file": "images/pieces/small/icpieces.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_ROUND",
+          "file": "images/pieces/round/icpieces.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_ROUND_SMALL",
+          "file": "images/pieces/round_small/icpieces.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_BIG",
+          "file": "images/pieces/big/kiwen-suwi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_BIGGEST",
+          "file": "images/pieces/biggest/kiwen-suwi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_SMALL",
+          "file": "images/pieces/small/kiwen-suwi.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_ROUND",
+          "file": "images/pieces/round/kiwen-suwi.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_ROUND_SMALL",
+          "file": "images/pieces/round_small/kiwen-suwi.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_BIG",
+          "file": "images/pieces/big/kosal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_BIGGEST",
+          "file": "images/pieces/biggest/kosal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_SMALL",
+          "file": "images/pieces/small/kosal.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_ROUND",
+          "file": "images/pieces/round/kosal.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_ROUND_SMALL",
+          "file": "images/pieces/round_small/kosal.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_BIG",
+          "file": "images/pieces/big/leipzig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_BIGGEST",
+          "file": "images/pieces/biggest/leipzig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_SMALL",
+          "file": "images/pieces/small/leipzig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_ROUND",
+          "file": "images/pieces/round/leipzig.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_ROUND_SMALL",
+          "file": "images/pieces/round_small/leipzig.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_BIG",
+          "file": "images/pieces/big/letter.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_BIGGEST",
+          "file": "images/pieces/biggest/letter.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_SMALL",
+          "file": "images/pieces/small/letter.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_ROUND",
+          "file": "images/pieces/round/letter.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_ROUND_SMALL",
+          "file": "images/pieces/round_small/letter.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_BIG",
+          "file": "images/pieces/big/maestro.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_BIGGEST",
+          "file": "images/pieces/biggest/maestro.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_SMALL",
+          "file": "images/pieces/small/maestro.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_ROUND",
+          "file": "images/pieces/round/maestro.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_ROUND_SMALL",
+          "file": "images/pieces/round_small/maestro.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_BIG",
+          "file": "images/pieces/big/merida.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_BIGGEST",
+          "file": "images/pieces/biggest/merida.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_SMALL",
+          "file": "images/pieces/small/merida.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_ROUND",
+          "file": "images/pieces/round/merida.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_ROUND_SMALL",
+          "file": "images/pieces/round_small/merida.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_BIG",
+          "file": "images/pieces/big/minimal-warmth.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_BIGGEST",
+          "file": "images/pieces/biggest/minimal-warmth.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_SMALL",
+          "file": "images/pieces/small/minimal-warmth.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_ROUND",
+          "file": "images/pieces/round/minimal-warmth.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_ROUND_SMALL",
+          "file": "images/pieces/round_small/minimal-warmth.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_BIG",
+          "file": "images/pieces/big/monarchy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_BIGGEST",
+          "file": "images/pieces/biggest/monarchy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_SMALL",
+          "file": "images/pieces/small/monarchy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_ROUND",
+          "file": "images/pieces/round/monarchy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_ROUND_SMALL",
+          "file": "images/pieces/round_small/monarchy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_BIG",
+          "file": "images/pieces/big/mono.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_BIGGEST",
+          "file": "images/pieces/biggest/mono.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_SMALL",
+          "file": "images/pieces/small/mono.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_ROUND",
+          "file": "images/pieces/round/mono.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_ROUND_SMALL",
+          "file": "images/pieces/round_small/mono.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_BIG",
+          "file": "images/pieces/big/mpchess.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_BIGGEST",
+          "file": "images/pieces/biggest/mpchess.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_SMALL",
+          "file": "images/pieces/small/mpchess.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_ROUND",
+          "file": "images/pieces/round/mpchess.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_ROUND_SMALL",
+          "file": "images/pieces/round_small/mpchess.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_BIG",
+          "file": "images/pieces/big/papercut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_BIGGEST",
+          "file": "images/pieces/biggest/papercut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_SMALL",
+          "file": "images/pieces/small/papercut.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_ROUND",
+          "file": "images/pieces/round/papercut.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_ROUND_SMALL",
+          "file": "images/pieces/round_small/papercut.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_BIG",
+          "file": "images/pieces/big/pirouetti.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_BIGGEST",
+          "file": "images/pieces/biggest/pirouetti.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_SMALL",
+          "file": "images/pieces/small/pirouetti.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_ROUND",
+          "file": "images/pieces/round/pirouetti.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_ROUND_SMALL",
+          "file": "images/pieces/round_small/pirouetti.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_BIG",
+          "file": "images/pieces/big/pixel.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_BIGGEST",
+          "file": "images/pieces/biggest/pixel.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_SMALL",
+          "file": "images/pieces/small/pixel.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_ROUND",
+          "file": "images/pieces/round/pixel.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_ROUND_SMALL",
+          "file": "images/pieces/round_small/pixel.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_BIG",
+          "file": "images/pieces/big/reillycraig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_BIGGEST",
+          "file": "images/pieces/biggest/reillycraig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_SMALL",
+          "file": "images/pieces/small/reillycraig.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_ROUND",
+          "file": "images/pieces/round/reillycraig.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_ROUND_SMALL",
+          "file": "images/pieces/round_small/reillycraig.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_BIG",
+          "file": "images/pieces/big/rhosgfx.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_BIGGEST",
+          "file": "images/pieces/biggest/rhosgfx.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_SMALL",
+          "file": "images/pieces/small/rhosgfx.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_ROUND",
+          "file": "images/pieces/round/rhosgfx.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_ROUND_SMALL",
+          "file": "images/pieces/round_small/rhosgfx.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_BIG",
+          "file": "images/pieces/big/riohacha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_BIGGEST",
+          "file": "images/pieces/biggest/riohacha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_SMALL",
+          "file": "images/pieces/small/riohacha.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_ROUND",
+          "file": "images/pieces/round/riohacha.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_ROUND_SMALL",
+          "file": "images/pieces/round_small/riohacha.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_BIG",
+          "file": "images/pieces/big/spatial.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_BIGGEST",
+          "file": "images/pieces/biggest/spatial.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_SMALL",
+          "file": "images/pieces/small/spatial.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_ROUND",
+          "file": "images/pieces/round/spatial.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_ROUND_SMALL",
+          "file": "images/pieces/round_small/spatial.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_BIG",
+          "file": "images/pieces/big/staunty.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_BIGGEST",
+          "file": "images/pieces/biggest/staunty.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_SMALL",
+          "file": "images/pieces/small/staunty.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_ROUND",
+          "file": "images/pieces/round/staunty.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_ROUND_SMALL",
+          "file": "images/pieces/round_small/staunty.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_BIG",
+          "file": "images/pieces/big/tatiana.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_BIGGEST",
+          "file": "images/pieces/biggest/tatiana.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_SMALL",
+          "file": "images/pieces/small/tatiana.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_ROUND",
+          "file": "images/pieces/round/tatiana.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_ROUND_SMALL",
+          "file": "images/pieces/round_small/tatiana.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_BIG",
+          "file": "images/pieces/big/totoy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_BIGGEST",
+          "file": "images/pieces/biggest/totoy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_SMALL",
+          "file": "images/pieces/small/totoy.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_ROUND",
+          "file": "images/pieces/round/totoy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_ROUND_SMALL",
+          "file": "images/pieces/round_small/totoy.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_BIG",
+          "file": "images/pieces/big/xkcd.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_BIGGEST",
+          "file": "images/pieces/biggest/xkcd.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_SMALL",
+          "file": "images/pieces/small/xkcd.png",
+          "targetPlatforms": [
+            "emery"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_ROUND",
+          "file": "images/pieces/round/xkcd.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_ROUND_SMALL",
+          "file": "images/pieces/round_small/xkcd.png",
+          "targetPlatforms": [
+            "gabbro"
+          ]
         },
         {
           "type": "bitmap",

@@ -1,3 +1,6 @@
+var PIECE_SET_NAMES = require('./piece_sets');
+var qrcode = require('./qrcode');
+
 var CHANNEL_LABELS = {
   '': 'Top Rated',
   'bullet': 'Bullet',
@@ -20,9 +23,38 @@ var STORAGE_KEY_CHANNEL = 'lichess_tv_channel';
 var STORAGE_KEY_THEME = 'lichess_tv_theme';
 var STORAGE_KEY_SIZE = 'lichess_tv_size';
 var STORAGE_KEY_WRIST_FLICK = 'lichess_tv_wrist_flick';
-var STORAGE_KEY_HIGHLIGHT = 'lichess_tv_highlight';
 var STORAGE_KEY_LATENCY = 'lichess_tv_latency';
 var STORAGE_KEY_INACTIVITY_TIMEOUT = 'lichess_tv_inactivity_timeout';
+// App-wide (menus/status/player info) dark or light theme. The watch is the
+// source of truth - it can be toggled from the watch's own Settings menu -
+// so this is only a mirror for the config page, refreshed whenever the
+// watch reports its value (see SyncSettings in the 'ready' handler).
+var STORAGE_KEY_DARK_MODE = 'lichess_tv_dark_mode';
+// Index into PIECE_SET_NAMES (src/pkjs/piece_sets.js). Like the dark mode
+// and board settings above, a mirror of the watch's own value.
+var STORAGE_KEY_PIECE_SET = 'lichess_tv_piece_set';
+// Eval bar settings (see the "Evaluation bar" section) - also mirrors of
+// the watch's own values.
+var STORAGE_KEY_EVAL_FLAGS = 'lichess_tv_eval_flags';
+var STORAGE_KEY_EVAL_ENGINE = 'lichess_tv_eval_engine';
+var STORAGE_KEY_SHOW_BEST_MOVE = 'lichess_tv_show_best_move';
+var STORAGE_KEY_BACKLIGHT = 'lichess_tv_backlight';   // 0 off, 1 low, 2 medium, 3 high
+
+// Settings the watch can change from its own Settings menu. The watch is
+// the source of truth for these: it reports them all back (on startup via
+// SyncSettings, and after any change made on the watch) and the phone
+// just mirrors them here for the config page.
+var WATCH_SETTING_STORAGE_KEYS = {
+  'DarkMode': STORAGE_KEY_DARK_MODE,
+  'BoardTheme': STORAGE_KEY_THEME,
+  'BoardSize': STORAGE_KEY_SIZE,
+  'WristFlickEnabled': STORAGE_KEY_WRIST_FLICK,
+  'PieceSet': STORAGE_KEY_PIECE_SET,
+  'EvalBarFlags': STORAGE_KEY_EVAL_FLAGS,
+  'EvalEngine': STORAGE_KEY_EVAL_ENGINE,
+  'ShowBestMove': STORAGE_KEY_SHOW_BEST_MOVE,
+  'Backlight': STORAGE_KEY_BACKLIGHT
+};
 
 // Remembers the last tournament (broadcast) game the user was watching, so
 // the app can jump straight back to it on next launch instead of always
@@ -97,6 +129,533 @@ var CHANNEL = '';
 var FEED_URL = '';
 var STATUS_LABEL = '';
 
+// --- Text for the watch --------------------------------------------------
+//
+// Every message to the watch goes through sendToWatch(), which makes its
+// text safe to display there:
+//   - Cyrillic and Greek are transliterated to Latin. The watch's fonts
+//     cover Latin (with accents and the usual punctuation) but not those
+//     scripts, which would show up as rows of empty boxes - a problem for
+//     e.g. Russian, Ukrainian, Serbian or Greek tournament and player
+//     names. Other scripts (Chinese, Georgian, ...) are left alone.
+//   - Each text field is cut to the size of the watch buffer it lands in,
+//     at a character boundary. The watch copies text into fixed-size char
+//     arrays; a cut in the middle of a multi-byte character (an accented
+//     letter, a curly quote) left invalid UTF-8, and the watch then drew
+//     nothing at all - which is why long broadcast names' status lines
+//     sometimes went blank.
+
+// Cuts str down to at most maxBytes of UTF-8, never splitting a character -
+// the watch copies these into fixed-size char buffers, and a strncpy that
+// lands mid-character leaves a garbage glyph at the end of the row.
+function utf8Truncate(str, maxBytes) {
+  var bytes = 0;
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i);
+    var n = (c < 0x80) ? 1 : (c < 0x800) ? 2 : (c >= 0xD800 && c <= 0xDBFF) ? 4 : 3;
+    if (bytes + n > maxBytes) return str.slice(0, i);
+    bytes += n;
+    if (n === 4) i++;
+  }
+  return str;
+}
+
+var TRANSLITERATION = {
+  // Cyrillic (Russian, plus the extra Ukrainian / Belarusian / Serbian / Macedonian letters)
+  'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo', 'ж': 'zh', 'з': 'z',
+  'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r',
+  'с': 's', 'т': 't', 'у': 'u', 'ф': 'f', 'х': 'kh', 'ц': 'ts', 'ч': 'ch', 'ш': 'sh',
+  'щ': 'shch', 'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
+  'і': 'i', 'ї': 'yi', 'є': 'ye', 'ґ': 'g', 'ў': 'u', 'ђ': 'dj', 'ј': 'j', 'љ': 'lj',
+  'њ': 'nj', 'ћ': 'c', 'џ': 'dz', 'ѓ': 'gj', 'ќ': 'kj', 'ѕ': 'dz',
+  // Greek
+  'α': 'a', 'β': 'v', 'γ': 'g', 'δ': 'd', 'ε': 'e', 'ζ': 'z', 'η': 'i', 'θ': 'th', 'ι': 'i',
+  'κ': 'k', 'λ': 'l', 'μ': 'm', 'ν': 'n', 'ξ': 'x', 'ο': 'o', 'π': 'p', 'ρ': 'r', 'σ': 's',
+  'ς': 's', 'τ': 't', 'υ': 'y', 'φ': 'f', 'χ': 'ch', 'ψ': 'ps', 'ω': 'o',
+  'ά': 'a', 'έ': 'e', 'ή': 'i', 'ί': 'i', 'ό': 'o', 'ύ': 'y', 'ώ': 'o', 'ϊ': 'i', 'ϋ': 'y',
+  'ΐ': 'i', 'ΰ': 'y'
+};
+
+function transliterate(str) {
+  if (!/[Ͱ-ϿЀ-ӿ]/.test(str)) return str;
+  var out = '';
+  for (var i = 0; i < str.length; i++) {
+    var ch = str.charAt(i);
+    var lower = ch.toLowerCase();
+    var mapped = TRANSLITERATION[lower];
+    if (mapped === undefined) { out += ch; continue; }
+    if (ch !== lower && mapped) {
+      // Capital letter: capitalise the first letter of its romanisation,
+      // all of it if the next letter is a capital too ("ЩЕ" -> "SHCHE").
+      var next = str.charAt(i + 1);
+      var shouty = next && next !== next.toLowerCase();
+      mapped = shouty ? mapped.toUpperCase() : mapped.charAt(0).toUpperCase() + mapped.substring(1);
+    }
+    out += mapped;
+  }
+  return out;
+}
+
+// Size of the watch buffer (minus the NUL) each text field is copied into -
+// see the matching char arrays in lichess-tv.c.
+var WATCH_TEXT_LIMITS = {
+  'StatusText': 63,
+  'WhiteName': 31, 'BlackName': 31, 'WhiteTitle': 7, 'BlackTitle': 7,
+  'WhiteRating': 15, 'BlackRating': 15, 'WhiteScore': 7, 'BlackScore': 7,
+  'LastMoveSAN': 9, 'LastMove': 7,
+  'BroadcastName': 71, 'BroadcastSubtitle': 63,
+  'GameWhite': 31, 'GameBlack': 31,
+  'StreamerName': 23,
+  'EvalText': 5, 'BestMove': 5, 'EvalLines': 39, 'GameResult': 27
+};
+
+function sendToWatch(msg, onSuccess, onFailure) {
+  var safe = {};
+  for (var key in msg) {
+    if (!msg.hasOwnProperty(key)) continue;
+    var value = msg[key];
+    if (typeof value === 'string') {
+      value = transliterate(value);
+      if (WATCH_TEXT_LIMITS.hasOwnProperty(key)) value = utf8Truncate(value, WATCH_TEXT_LIMITS[key]);
+    }
+    safe[key] = value;
+  }
+  return Pebble.sendAppMessage(safe, onSuccess, onFailure);
+}
+
+// --- Evaluation bar -----------------------------------------------------
+//
+// The watch can't run an engine, so the phone finds an eval for every new
+// position and sends the watch: White's winning chances in permille
+// (EvalWhite, 0-1000, or -1 for "none" - computed the same way Lichess
+// sizes its own eval bar), a short label (EvalText: "+0.3", "-12", "#3"),
+// the best move in UCI for the board arrow (BestMove), up to three top
+// lines as "<first move SAN> <eval>" joined by "|" (EvalLines) and the
+// search depth (EvalDepth). While a lookup for the current position is
+// still running (or the on-phone engine is still loading) it sends
+// EvalBusy: 1, and the watch shows "..." until the answer arrives - every
+// eval message carries EvalBusy: 0. Sources, cheapest first:
+//   1. Broadcasts: Lichess's own [%eval] annotation in the round PGN. It
+//      has no moves, so the position still goes through 2/3 for the best
+//      move and lines - but the eval shown stays Lichess's.
+//   2. Lichess cloud eval (/api/cloud-eval) - only has positions someone
+//      already analysed, so it's mostly useful in the opening. After a
+//      couple of misses in a row the game has left known territory and
+//      it's skipped for the rest of that game.
+//   3. An engine, chosen in settings:
+//      - On the phone (default): Stockfish 19 lite running in a Web Worker
+//        (see phone_engine.js) - no network, and faster than the hosted
+//        ones (~0.25-0.6s per position once loaded). Falls back to
+//        chess-api.com if the phone can't run it.
+//      - chess-api.com (~0.55s median) or stockfish.online (~0.8s), both
+//        free hosted Stockfish at depth 12.
+// Only one lookup runs at a time; while it's in flight only the newest
+// waiting position is kept (and an on-phone search is cut short for it),
+// and a result for a position that's no longer current is cached but not
+// sent. All sources report from White's point of view.
+
+var phoneEngine = require('./phone_engine');
+
+// EvalBarFlags bits - the global switch plus one per kind of game. Must
+// match the EVAL_FLAG_* defines in lichess-tv.c.
+var EVAL_FLAG_ON = 1;
+var EVAL_FLAG_TV = 2;
+var EVAL_FLAG_BROADCASTS = 4;
+var EVAL_FLAG_STREAMERS = 8;
+var EVAL_FLAG_ALL = 15;
+var DEFAULT_EVAL_FLAGS = EVAL_FLAG_ON | EVAL_FLAG_BROADCASTS | EVAL_FLAG_STREAMERS;
+
+var EVAL_ENGINE_PHONE = 0;
+var EVAL_ENGINE_CHESS_API = 1;
+var EVAL_ENGINE_STOCKFISH_ONLINE = 2;
+var EVAL_HOSTED_DEPTH = 12;
+var EVAL_REQUEST_TIMEOUT_MS = 8000;
+var EVAL_CLOUD_MISS_LIMIT = 2;
+var EVAL_CACHE_SIZE = 64;
+
+var s_nextPgnEval = null;       // set by the broadcast handler for the board it's about to send
+var s_lastEvalFen = null;       // position the current eval is for (or being fetched for)
+var s_lastEvalBoard = null;     // { board, activeColor } - to re-request when settings change
+var s_evalGeneration = 0;
+var s_evalInFlight = false;
+var s_evalPending = null;       // { fen, board, pgnEval } waiting for a lookup
+var s_evalCache = {};
+var s_evalCacheOrder = [];
+var s_cloudMissStreak = 0;
+var s_lastSentEvalKey = null;
+var s_lastSentEvalBusy = false;
+
+function getEvalFlags() {
+  var n = parseInt(localStorage.getItem(STORAGE_KEY_EVAL_FLAGS), 10);
+  return (n >= 0 && n <= EVAL_FLAG_ALL) ? n : DEFAULT_EVAL_FLAGS;
+}
+
+function getEvalEngine() {
+  var n = parseInt(localStorage.getItem(STORAGE_KEY_EVAL_ENGINE), 10);
+  return (n === EVAL_ENGINE_CHESS_API || n === EVAL_ENGINE_STOCKFISH_ONLINE) ? n : EVAL_ENGINE_PHONE;
+}
+
+// ShowBestMove values - must match BestMoveMode in lichess-tv.c.
+var BEST_MOVE_OFF = 0;
+var BEST_MOVE_ON = 1;
+var BEST_MOVE_ANALYSIS_ONLY = 2;
+
+function getBestMoveMode() {
+  var n = parseInt(localStorage.getItem(STORAGE_KEY_SHOW_BEST_MOVE), 10);
+  return (n === BEST_MOVE_OFF || n === BEST_MOVE_ANALYSIS_ONLY) ? n : BEST_MOVE_ON;
+}
+
+// Whether anything on the watch will use an eval of the current game: the
+// eval bar (per its own per-game toggles) or the best-move arrow (any
+// game). With both off, nothing is looked up and the on-phone engine is
+// shut down - see onEvalSettingsChanged.
+function evalNeeded() {
+  return evalEnabledForCurrentStream() || getBestMoveMode() !== BEST_MOVE_OFF;
+}
+
+// Must match eval_bar_enabled() in lichess-tv.c.
+function evalEnabledForCurrentStream() {
+  var flags = getEvalFlags();
+  if (!(flags & EVAL_FLAG_ON)) return false;
+  if (STREAM_MODE === STREAM_MODE_BROADCAST) return !!(flags & EVAL_FLAG_BROADCASTS);
+  if (STREAM_MODE === STREAM_MODE_GAME) return !!(flags & EVAL_FLAG_STREAMERS);
+  return !!(flags & EVAL_FLAG_TV);
+}
+
+// Lichess's eval bar formula: centipawns -> winning chances, clamped to
+// +/-10 pawns; a forced mate fills the bar.
+function evalToWhitePermille(cp, mate) {
+  if (mate) return (mate > 0) ? 1000 : 0;
+  var c = Math.max(-1000, Math.min(1000, cp || 0));
+  var winningChances = 2 / (1 + Math.exp(-0.00368208 * c)) - 1;
+  return Math.round(500 + 500 * winningChances);
+}
+
+// Short enough for the watch's narrow bar: "+0.3", "-1.2", "+12" (whole
+// pawns from 10 up), "#3" / "#-2" for mates.
+function evalLabel(cp, mate) {
+  if (mate) return '#' + mate;
+  var pawns = (cp || 0) / 100;
+  var text = (Math.abs(pawns) >= 9.95) ? String(Math.round(pawns)) : pawns.toFixed(1);
+  if (text === '-0.0') text = '0.0';
+  return (pawns > 0 && text !== '0.0') ? '+' + text : text;
+}
+
+function makeEval(cp, mate) {
+  return { permille: evalToWhitePermille(cp, mate), text: evalLabel(cp, mate), best: '', depth: 0, lines: [] };
+}
+
+// UCI ("g1f3", "e7e8q", "e1g1") -> SAN ("Nf3", "e8=Q", "O-O") for the
+// position board64, without check marks (the watch has little room for
+// them). Disambiguation only checks which other pieces could reach the
+// square, ignoring pins - very occasionally adds an unneeded file/rank.
+function uciToSan(board64, uci) {
+  var from = algebraicToIndex(uci.substr(0, 2));
+  var to = algebraicToIndex(uci.substr(2, 2));
+  if (from < 0 || to < 0) return uci;
+  var piece = board64.charAt(from);
+  if (piece === '.') return uci;
+  var type = piece.toUpperCase();
+  var fr = Math.floor(from / 8), fc = from % 8, tr = Math.floor(to / 8), tc = to % 8;
+  var dest = uci.substr(2, 2);
+
+  if (type === 'K' && Math.abs(tc - fc) === 2) return (tc > fc) ? 'O-O' : 'O-O-O';
+  var capture = board64.charAt(to) !== '.' || (type === 'P' && fc !== tc);
+  if (type === 'P') {
+    return (capture ? uci.charAt(0) + 'x' : '') + dest +
+      (uci.length > 4 ? '=' + uci.charAt(4).toUpperCase() : '');
+  }
+
+  var ambiguous = false, sameFile = false, sameRank = false;
+  for (var i = 0; i < 64; i++) {
+    if (i === from || board64.charAt(i) !== piece) continue;
+    var r = Math.floor(i / 8), c = i % 8;
+    var reach = (type === 'N') ? knightReach(r, c, tr, tc)
+      : (type === 'B') ? bishopReach(board64, r, c, tr, tc)
+      : (type === 'R') ? rookReach(board64, r, c, tr, tc)
+      : (type === 'Q') ? queenReach(board64, r, c, tr, tc)
+      : false;
+    if (!reach) continue;
+    ambiguous = true;
+    if (c === fc) sameFile = true;
+    if (r === fr) sameRank = true;
+  }
+  var disambiguation = '';
+  if (ambiguous) {
+    if (!sameFile) disambiguation = uci.charAt(0);
+    else if (!sameRank) disambiguation = uci.charAt(1);
+    else disambiguation = uci.substr(0, 2);
+  }
+  return type + disambiguation + (capture ? 'x' : '') + dest;
+}
+
+// Turns a source's raw answer - { cp, mate, depth, lines: [{ uci, cp,
+// mate }] }, White's point of view - into what the watch is sent.
+function finalizeEval(board64, raw) {
+  var ev = makeEval(raw.cp, raw.mate);
+  var lines = raw.lines || [];
+  ev.best = lines.length ? lines[0].uci : '';
+  ev.depth = raw.depth || 0;
+  for (var i = 0; i < lines.length && i < 3; i++) {
+    ev.lines.push(uciToSan(board64, lines[i].uci) + ' ' + evalLabel(lines[i].cp, lines[i].mate));
+  }
+  return ev;
+}
+
+// Full FEN for a board64 (index 0 = a8). Castling rights are inferred from
+// kings/rooks still on their starting squares and there's no en-passant
+// square - close enough for an eval, and for cloud-eval lookups.
+function boardToFen(board64, activeColor) {
+  var rows = [];
+  for (var r = 0; r < 8; r++) {
+    var row = '';
+    var empty = 0;
+    for (var c = 0; c < 8; c++) {
+      var p = board64.charAt(r * 8 + c);
+      if (p === '.') { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      row += p;
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  var castling = '';
+  if (board64.charAt(60) === 'K' && board64.charAt(63) === 'R') castling += 'K';
+  if (board64.charAt(60) === 'K' && board64.charAt(56) === 'R') castling += 'Q';
+  if (board64.charAt(4) === 'k' && board64.charAt(7) === 'r') castling += 'k';
+  if (board64.charAt(4) === 'k' && board64.charAt(0) === 'r') castling += 'q';
+  return rows.join('/') + ' ' + activeColor + ' ' + (castling || '-') + ' - 0 1';
+}
+
+// ev is a makeEval()/finalizeEval() result, or null to clear the bar.
+function sendEval(ev) {
+  var msg = {
+    'EvalBusy': 0,
+    'EvalWhite': ev ? ev.permille : -1,
+    'EvalText': ev ? ev.text : '',
+    'BestMove': ev ? ev.best : '',
+    'EvalLines': ev ? ev.lines.join('|') : '',
+    'EvalDepth': ev ? ev.depth : 0
+  };
+  var key = JSON.stringify(msg);
+  if (key === s_lastSentEvalKey && !s_lastSentEvalBusy) return;
+  s_lastSentEvalKey = key;
+  s_lastSentEvalBusy = false;
+  sendToWatch(msg,
+    function () { /* delivered */ },
+    function (err) { console.log('lichess-tv: eval send failed: ' + JSON.stringify(err)); });
+}
+
+// Tells the watch an answer for the current position is (or is no longer)
+// on its way.
+function sendEvalBusy(busy) {
+  if (busy === s_lastSentEvalBusy) return;
+  s_lastSentEvalBusy = busy;
+  sendToWatch({ 'EvalBusy': busy ? 1 : 0 },
+    function () { /* delivered */ },
+    function (err) { console.log('lichess-tv: eval busy send failed: ' + JSON.stringify(err)); });
+}
+
+function resetEval() {
+  s_evalGeneration++;
+  s_lastEvalFen = null;
+  s_lastEvalBoard = null;
+  s_evalPending = null;
+  s_nextPgnEval = null;
+  s_cloudMissStreak = 0;
+  sendEval(null);
+}
+
+function cacheEval(fen, ev) {
+  if (!s_evalCache.hasOwnProperty(fen)) {
+    s_evalCacheOrder.push(fen);
+    if (s_evalCacheOrder.length > EVAL_CACHE_SIZE) delete s_evalCache[s_evalCacheOrder.shift()];
+  }
+  s_evalCache[fen] = ev;
+}
+
+// Calls back exactly once: with the parsed JSON, or null on any failure
+// (HTTP error, bad JSON, or no answer within EVAL_REQUEST_TIMEOUT_MS).
+function evalHttpJson(method, url, body, callback) {
+  var done = false;
+  function finish(result) {
+    if (done) return;
+    done = true;
+    callback(result);
+  }
+  var xhr = new XMLHttpRequest();
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== 4) return;
+    if (xhr.status !== 200) { finish(null); return; }
+    try { finish(JSON.parse(xhr.responseText)); } catch (e) { finish(null); }
+  };
+  xhr.onerror = function () { finish(null); };
+  setTimeout(function () { finish(null); }, EVAL_REQUEST_TIMEOUT_MS);
+  try {
+    xhr.open(method, url, true);
+    if (body) xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.send(body || null);
+  } catch (e) {
+    finish(null);
+  }
+}
+
+// Hosted engines only report their single best line.
+function fetchHostedEval(engine, fen, callback) {
+  if (engine === EVAL_ENGINE_STOCKFISH_ONLINE) {
+    evalHttpJson('GET', 'https://stockfish.online/api/s/v2.php?fen=' + encodeURIComponent(fen) +
+      '&depth=' + EVAL_HOSTED_DEPTH, null, function (data) {
+      if (!data || !data.success) { callback(null); return; }
+      var cp = Math.round((data.evaluation || 0) * 100);
+      var best = ((data.bestmove || '').match(/bestmove\s+(\S+)/) || [])[1];
+      callback({ cp: cp, mate: data.mate, depth: EVAL_HOSTED_DEPTH,
+        lines: best ? [{ uci: best, cp: cp, mate: data.mate }] : [] });
+    });
+    return;
+  }
+  evalHttpJson('POST', 'https://chess-api.com/v1',
+    JSON.stringify({ fen: fen, depth: EVAL_HOSTED_DEPTH }), function (data) {
+    if (!data || (typeof data.eval !== 'number' && !data.mate)) { callback(null); return; }
+    var cp = Math.round((data.eval || 0) * 100);
+    callback({ cp: cp, mate: data.mate, depth: data.depth || EVAL_HOSTED_DEPTH,
+      lines: data.move ? [{ uci: data.move, cp: cp, mate: data.mate }] : [] });
+  });
+}
+
+function fetchEngineEval(fen, callback) {
+  var engine = getEvalEngine();
+  if (engine !== EVAL_ENGINE_PHONE) {
+    fetchHostedEval(engine, fen, callback);
+    return;
+  }
+  if (!phoneEngine.available()) {
+    fetchHostedEval(EVAL_ENGINE_CHESS_API, fen, callback);
+    return;
+  }
+  phoneEngine.evaluate(fen, fen.split(' ')[1], function (raw) {
+    if (raw) {
+      callback(raw);
+    } else if (!phoneEngine.available()) {
+      fetchHostedEval(EVAL_ENGINE_CHESS_API, fen, callback); // engine just failed to start
+    } else {
+      callback(null);
+    }
+  });
+}
+
+// Calls back with a raw answer (see finalizeEval) or null.
+function fetchEvalTiered(fen, callback) {
+  if (s_cloudMissStreak >= EVAL_CLOUD_MISS_LIMIT) {
+    fetchEngineEval(fen, callback);
+    return;
+  }
+  evalHttpJson('GET', 'https://lichess.org/api/cloud-eval?multiPv=3&fen=' + encodeURIComponent(fen), null, function (data) {
+    var pvs = (data && data.pvs) || [];
+    if (pvs.length && (typeof pvs[0].cp === 'number' || typeof pvs[0].mate === 'number')) {
+      s_cloudMissStreak = 0;
+      var lines = [];
+      for (var i = 0; i < pvs.length; i++) {
+        var first = (pvs[i].moves || '').split(' ')[0];
+        if (first) lines.push({ uci: first, cp: pvs[i].cp, mate: pvs[i].mate });
+      }
+      callback({ cp: pvs[0].cp, mate: pvs[0].mate, depth: data.depth, lines: lines });
+      return;
+    }
+    s_cloudMissStreak++;
+    fetchEngineEval(fen, callback);
+  });
+}
+
+// Lichess's own broadcast eval (if any) wins over whatever the lookup
+// found - only the moves/lines/depth come from the lookup then.
+function withPgnEval(ev, pgnEval) {
+  if (!pgnEval) return ev;
+  var fromPgn = makeEval(pgnEval.cp, pgnEval.mate);
+  return { permille: fromPgn.permille, text: fromPgn.text, best: ev.best, depth: ev.depth, lines: ev.lines };
+}
+
+function pumpEvalQueue() {
+  if (s_evalInFlight || !s_evalPending) return;
+  var pending = s_evalPending;
+  var generation = s_evalGeneration;
+  s_evalPending = null;
+  s_evalInFlight = true;
+  fetchEvalTiered(pending.fen, function (raw) {
+    s_evalInFlight = false;
+    if (raw) {
+      var ev = finalizeEval(pending.board, raw);
+      cacheEval(pending.fen, ev);
+      if (generation === s_evalGeneration) sendEval(withPgnEval(ev, pending.pgnEval));
+    } else if (generation === s_evalGeneration) {
+      sendEvalBusy(false); // nothing found - stop showing "..."
+    }
+    pumpEvalQueue();
+  });
+}
+
+// Called for every board sent to the watch (see sendBoardCore).
+function requestEvalForBoard(board64, activeColor) {
+  var pgnEval = s_nextPgnEval;
+  s_nextPgnEval = null;
+  if (!board64 || (activeColor !== 'w' && activeColor !== 'b')) return;
+  s_lastEvalBoard = { board: board64, activeColor: activeColor };
+  if (!evalNeeded()) {
+    s_evalPending = null;
+    sendEvalBusy(false);
+    return;
+  }
+
+  var fen = boardToFen(board64, activeColor);
+  if (fen === s_lastEvalFen) return; // same position re-sent (keepalives etc.)
+  s_lastEvalFen = fen;
+  s_evalGeneration++;
+
+  if (s_evalCache.hasOwnProperty(fen)) {
+    sendEval(withPgnEval(s_evalCache[fen], pgnEval));
+    return;
+  }
+  // Lichess's broadcast eval is available straight away - show it while
+  // the moves are still being worked out.
+  if (pgnEval) {
+    sendEval(makeEval(pgnEval.cp, pgnEval.mate));
+  } else {
+    sendEvalBusy(true);
+  }
+  s_evalPending = { fen: fen, board: board64, pgnEval: pgnEval };
+  // A search for an older position is still running - wrap it up early
+  // so this one gets its turn sooner.
+  if (s_evalInFlight) phoneEngine.stop();
+  pumpEvalQueue();
+}
+
+// Gets the on-phone engine loading in the background if it's going to be
+// needed, so the first eval doesn't also pay its ~1.5s startup.
+function prewarmEvalEngine() {
+  var mayNeed = (getEvalFlags() & EVAL_FLAG_ON) || getBestMoveMode() !== BEST_MOVE_OFF;
+  if (mayNeed && getEvalEngine() === EVAL_ENGINE_PHONE) {
+    phoneEngine.prewarm();
+  }
+}
+
+// The eval settings changed (on the watch or the config page) - fetch for
+// the current position right away if the bar just became relevant.
+function onEvalSettingsChanged() {
+  if (!(getEvalFlags() & EVAL_FLAG_ON) && getBestMoveMode() === BEST_MOVE_OFF) {
+    // Nothing will use an eval any more - drop the queue and stop the
+    // engine outright rather than leave it searching or loaded.
+    s_evalGeneration++;
+    s_evalPending = null;
+    sendEvalBusy(false);
+    phoneEngine.shutdown();
+    return;
+  }
+  prewarmEvalEngine();
+  if (!s_lastEvalBoard) return;
+  s_lastEvalFen = null;
+  var b = s_lastEvalBoard;
+  requestEvalForBoard(b.board, b.activeColor);
+}
+
 // --- Lichess Broadcasts -------------------------------------------------
 //
 // STREAM_MODE picks which of two totally different feeds connectStream()
@@ -134,6 +693,11 @@ var STREAM_MODE = STREAM_MODE_TV;
 
 var MAX_BROADCASTS = 20;
 var MAX_BROADCAST_GAMES = 12;
+
+// Byte sizes of the watch's fixed char buffers for a broadcast row (see
+// BROADCAST_NAME_LEN / BROADCAST_SUB_LEN in lichess-tv.c), minus the NUL.
+var BROADCAST_NAME_MAX_BYTES = 71;
+var BROADCAST_SUB_MAX_BYTES = 63;
 
 var BROADCAST_ROUND_ID = '';
 var BROADCAST_GAME_INDEX = -1; // this game's position among ALL games in the round PGN
@@ -381,12 +945,23 @@ function tokenizeMovetext(movetext) {
       var tok = m[1];
       if (/^\d+\.+$/.test(tok)) continue;
       if (tok === '*' || tok === '1-0' || tok === '0-1' || tok === '1/2-1/2') continue;
-      moves.push({ san: tok, clk: null });
+      moves.push({ san: tok, clk: null, evalCp: null, evalMate: null });
     } else if (m[2] !== undefined && moves.length > 0) {
       var clkMatch = m[2].match(/%clk\s+(\d+):(\d+):(\d+)/);
       if (clkMatch) {
         moves[moves.length - 1].clk =
           parseInt(clkMatch[1], 10) * 3600 + parseInt(clkMatch[2], 10) * 60 + parseInt(clkMatch[3], 10);
+      }
+      // Lichess annotates broadcast PGNs with its own engine eval of the
+      // position after each move: "[%eval 0.15]" (pawns) or "[%eval #-3]"
+      // (mate in 3 for Black), always from White's point of view.
+      var evalMatch = m[2].match(/%eval\s+(#?)(-?\d+(?:\.\d+)?)/);
+      if (evalMatch) {
+        if (evalMatch[1]) {
+          moves[moves.length - 1].evalMate = parseInt(evalMatch[2], 10);
+        } else {
+          moves[moves.length - 1].evalCp = Math.round(parseFloat(evalMatch[2]) * 100);
+        }
       }
     }
   }
@@ -514,18 +1089,247 @@ function replayGameToBoard(moves) {
   var board = newStartingBoard64();
   var side = 'w';
   var lastUci = '';
+  var applied = 0;
   for (var i = 0; i < moves.length; i++) {
     var res = applySanMove(board, side, moves[i].san);
     if (!res) break;
     board = res.board;
     lastUci = res.uci;
     side = (side === 'w') ? 'b' : 'w';
+    applied++;
   }
-  return { board: board, activeColor: side, lastUci: lastUci };
+  return { board: board, activeColor: side, lastUci: lastUci, applied: applied };
+}
+
+// --- Game link QR code ---------------------------------------------------
+//
+// Pressing UP + DOWN together on the watch flips the board around into a
+// QR code of the current game's Lichess link, to open it on the phone with
+// the camera. The phone builds the code whenever the game changes and
+// sends it as GameQr: [size, then size*size module bits packed MSB-first,
+// row by row] ([0] = no link). Links are kept as short as possible so the
+// code stays coarse enough to scan off the watch: TV and streamer games
+// are https://lichess.org/<gameId> (25x25), broadcast games use Lichess's
+// accepted "-" slugs, https://lichess.org/broadcast/-/-/<round>/<chapter>
+// (29x29), rather than the full ~100-character tournament/round URL.
+
+var s_gameLink = null;
+
+function setGameLink(url) {
+  url = url || '';
+  if (url === s_gameLink) return;
+  s_gameLink = url;
+  var bytes = [0];
+  if (url) {
+    try {
+      var qr = qrcode(0, 'L');
+      qr.addData(url);
+      qr.make();
+      var n = qr.getModuleCount();
+      bytes = [n];
+      var current = 0, bits = 0;
+      for (var r = 0; r < n; r++) {
+        for (var c = 0; c < n; c++) {
+          current = (current << 1) | (qr.isDark(r, c) ? 1 : 0);
+          if (++bits === 8) { bytes.push(current); current = 0; bits = 0; }
+        }
+      }
+      if (bits) bytes.push(current << (8 - bits));
+    } catch (e) {
+      console.log('lichess-tv: QR code failed for ' + url + ': ' + e);
+      bytes = [0];
+    }
+  }
+  sendToWatch({ 'GameQr': bytes },
+    function () { /* delivered */ },
+    function (err) { console.log('lichess-tv: game QR send failed: ' + JSON.stringify(err)); });
+}
+
+// A broadcast PGN's GameURL tag (.../broadcast/<tour>/<round>/<roundId>/<chapterId>)
+// -> the short "-" slug form; falls back to the round alone.
+function broadcastGameLink(gameUrlTag, roundId) {
+  var m = (gameUrlTag || '').match(/\/broadcast\/[^\/]+\/[^\/]+\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)/);
+  if (m) return 'https://lichess.org/broadcast/-/-/' + m[1] + '/' + m[2];
+  return roundId ? 'https://lichess.org/broadcast/-/-/' + roundId : '';
+}
+
+// --- Game results -------------------------------------------------------
+//
+// When a game ends the watch shows who won and how, next to each player's
+// rating (see the result chips in lichess-tv.c), and the status line says
+// it in words. It's sent as GameResult: "<winner>:<how>" - winner "w",
+// "b" or "d" (draw), how = Lichess's status name ("resign", "mate",
+// "outoftime", "stalemate", ...) or "" when unknown (broadcast PGNs only
+// say who won). "" clears it when a new game starts.
+//
+// Where results come from:
+//   - Streamers: the game stream's final line ({"status": {"id": 31,
+//     "name": "resign"}, "winner": "black"}).
+//   - TV: the TV feed never says a game ended - it just switches to the
+//     next one ~5s later. So the phone also follows the featured game's
+//     own stream (watchTvGameEnd) purely for that final line, which shows
+//     up within a second of the end.
+//   - Broadcasts: the PGN's Result tag.
+
+// Lichess's numeric status ids, for streams that send numbers.
+var LICHESS_STATUS_NAMES = {
+  25: 'aborted', 30: 'mate', 31: 'resign', 32: 'stalemate', 33: 'timeout', 34: 'draw',
+  35: 'outoftime', 36: 'cheat', 37: 'noStart', 38: 'unknownFinish',
+  39: 'insufficientMaterialClaim', 60: 'variantEnd'
+};
+
+// status may be a name, a number, or { id, name }.
+function lichessStatusName(status) {
+  if (status === null || status === undefined) return '';
+  if (typeof status === 'object') return status.name || LICHESS_STATUS_NAMES[status.id] || '';
+  if (typeof status === 'number') return LICHESS_STATUS_NAMES[status] || '';
+  return String(status);
+}
+
+function isFinishedStatus(name) {
+  return !!name && name !== 'created' && name !== 'started';
+}
+
+var s_gameResult = '';          // what the watch was last sent (see above)
+var s_gameResultBoard = null;   // the finished game's final position (board64), if known
+var s_gameResultAt = 0;
+// A result is dropped if a *different* position shows up afterwards - the
+// game it belonged to is over, so new moves mean a new game the result
+// wasn't cleared for. Not straight away, though: the TV feed can still be
+// a move or two behind the game stream that reported the result.
+var GAME_RESULT_STALE_GRACE_MS = 3000;
+var s_gameResultText = '';      // e.g. "1-0 \u2022 Black resigned", for the status line
+
+// Status-line wording for a finished game.
+function gameResultText(winner, how) {
+  var loser = (winner === 'w') ? 'Black' : 'White';
+  var score = (winner === 'w') ? '1-0' : (winner === 'b') ? '0-1' : 'Draw';
+  if (how === 'aborted') return 'Game aborted';
+  var reasons = {
+    'mate': 'Checkmate',
+    'resign': loser + ' resigned',
+    'outoftime': loser + ' out of time',
+    'timeout': loser + ' left the game',
+    'cheat': 'Cheat detected',
+    'noStart': loser + ' didn\'t move',
+    'stalemate': 'Stalemate',
+    'insufficientMaterialClaim': 'Insufficient material',
+    'variantEnd': 'Variant ending'
+  };
+  var reason = reasons[how] || (winner === 'd' && how === 'draw' ? 'Agreed' : '');
+  return reason ? (score + ' \u2022 ' + reason) : score;
+}
+
+// winner: 'w' / 'b' / 'd' (or '' to clear); how: a status name or ''.
+// finalBoard: the game's last position (board64), or null if unknown.
+function setGameResult(winner, how, finalBoard) {
+  var value = winner ? (winner + ':' + (how || '')) : '';
+  if (winner) {
+    s_gameResultBoard = finalBoard || null;
+    s_gameResultAt = Date.now();
+  }
+  if (value === s_gameResult) return;
+  s_gameResult = value;
+  s_gameResultText = winner ? gameResultText(winner, how) : '';
+  var msg = {
+    'GameResult': value,
+    'WhiteFlagged': resultFlagged('w') ? 1 : 0,
+    'BlackFlagged': resultFlagged('b') ? 1 : 0
+  };
+  if (winner) {
+    // The clocks have stopped for good.
+    msg['ActiveColor'] = '';
+    msg['StatusText'] = s_gameResultText;
+  }
+  sendToWatch(msg,
+    function () { /* delivered */ },
+    function (err) { console.log('lichess-tv: game result send failed: ' + JSON.stringify(err)); });
+  // This message changed fields (status line, clocks, flags) behind
+  // sendBoardCore's back, so its "what the watch already has" snapshot is
+  // stale - without this, clearing the result for a new game left the old
+  // "1-0 \u2022 Black resigned" status and a red clock up, because the new
+  // game's identical "live" values looked unchanged and were never sent.
+  invalidateBoardSendCache();
+}
+
+// Whether side ('w' / 'b') lost on time in the current result.
+function resultFlagged(side) {
+  if (!s_gameResult) return false;
+  var parts = s_gameResult.split(':');
+  return parts[1] === 'outoftime' && parts[0] !== side && parts[0] !== 'd';
+}
+
+// "<channel/broadcast/streamer> \u2022 <Lichess TV|Broadcast|Streamer> \u2022 live"
+function currentLiveLabel() {
+  var modeLabel = (STREAM_MODE === STREAM_MODE_BROADCAST) ? 'Broadcast'
+    : (STREAM_MODE === STREAM_MODE_GAME) ? 'Streamer' : 'Lichess TV';
+  return STATUS_LABEL + ' \u2022 ' + modeLabel + ' \u2022 live';
+}
+
+// The status line for a live game, or the result once there is one.
+function liveStatusText(liveText) {
+  return s_gameResultText || liveText;
+}
+
+// Applies a Lichess game JSON line ({ status, winner }) if it's a final one.
+function applyLichessGameEnd(obj) {
+  var how = lichessStatusName(obj.status);
+  if (!isFinishedStatus(how)) return false;
+  // No winner means a draw (or an aborted game - see gameResultText).
+  var finalBoard = obj.fen ? expandFenBoard(obj.fen.split(' ')[0]) : null;
+  setGameResult(obj.winner === 'white' ? 'w' : obj.winner === 'black' ? 'b' : 'd', how, finalBoard);
+  return true;
+}
+
+var s_tvEndXhr = null;
+var s_tvEndGameId = null;
+
+function stopWatchingTvGameEnd() {
+  if (s_tvEndXhr) {
+    try { s_tvEndXhr.onreadystatechange = null; s_tvEndXhr.abort(); } catch (e) {}
+  }
+  s_tvEndXhr = null;
+  s_tvEndGameId = null;
+}
+
+// Follows one TV game's own stream just to catch its final line. Only the
+// newest chunk of text is scanned each time, and the stream is dropped as
+// soon as the game ends or TV moves on to another game.
+function watchTvGameEnd(gameId) {
+  if (!gameId || gameId === s_tvEndGameId) return;
+  stopWatchingTvGameEnd();
+  s_tvEndGameId = gameId;
+  var xhr = new XMLHttpRequest();
+  s_tvEndXhr = xhr;
+  var seen = 0;
+  xhr.onreadystatechange = function () {
+    if (xhr !== s_tvEndXhr || xhr.readyState < 3) return;
+    var text = xhr.responseText || '';
+    var chunk = text.substring(seen);
+    var lastNewline = chunk.lastIndexOf('\n');
+    if (lastNewline < 0) return;
+    seen += lastNewline + 1;
+    var lines = chunk.substring(0, lastNewline).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf('"status"') === -1) continue;
+      try {
+        if (applyLichessGameEnd(JSON.parse(lines[i]))) { stopWatchingTvGameEnd(); return; }
+      } catch (e) {}
+    }
+  };
+  xhr.onerror = function () { if (xhr === s_tvEndXhr) s_tvEndXhr = null; };
+  try {
+    xhr.open('GET', 'https://lichess.org/api/stream/game/' + gameId, true);
+    xhr.send();
+  } catch (e) {
+    s_tvEndXhr = null;
+  }
 }
 
 function resetGameTracking() {
   s_currentGameId = null;
+  setGameResult('', '');
+  resetEval();
 }
 
 // Player identity (name/title/rating/patron) is usually only sent once near
@@ -569,7 +1373,7 @@ function formatCrosstableScore(score) {
 }
 
 function sendScoreUpdate(whiteScore, blackScore) {
-  Pebble.sendAppMessage(
+  sendToWatch(
     { 'WhiteScore': whiteScore || '', 'BlackScore': blackScore || '' },
     function () { /* delivered */ },
     function (err) {
@@ -807,6 +1611,13 @@ function invalidateBoardSendCache() {
 }
 
 function sendBoardCore(expanded, statusText, game, activeColor, extra) {
+  if (s_gameResult && s_gameResultBoard && expanded && expanded !== s_gameResultBoard &&
+      Date.now() - s_gameResultAt > GAME_RESULT_STALE_GRACE_MS) {
+    var staleResultText = s_gameResultText;
+    setGameResult('', '');
+    // The caller built statusText while the result was still current.
+    if (statusText === staleResultText) statusText = currentLiveLabel();
+  }
   var msg = {
     'BoardFEN': expanded,
     'StatusText': statusText,
@@ -828,10 +1639,13 @@ function sendBoardCore(expanded, statusText, game, activeColor, extra) {
     msg['BlackRating'] = game.blackRating ? ('(' + game.blackRating + ')') : '';
     msg['BlackClockSecs'] = (typeof blackSecs === 'number') ? Math.round(blackSecs) : -1;
     msg['BlackPatron'] = game.blackPatron ? 1 : 0;
-    msg['ActiveColor'] = activeColor || '';
-    var isOutOfTime = (game.status === 'outoftime' || game.status === 31);
-    msg['WhiteFlagged'] = (isOutOfTime && game.winner === 'black') || (game.whiteClockSecs === 0 && game.winner === 'black') ? 1 : 0;
-    msg['BlackFlagged'] = (isOutOfTime && game.winner === 'white') || (game.blackClockSecs === 0 && game.winner === 'white') ? 1 : 0;
+    // Once the game has a result its clocks have stopped (see setGameResult).
+    msg['ActiveColor'] = s_gameResult ? '' : (activeColor || '');
+    var isOutOfTime = (lichessStatusName(game.status) === 'outoftime');
+    msg['WhiteFlagged'] = (isOutOfTime && game.winner === 'black') || (game.whiteClockSecs === 0 && game.winner === 'black') ||
+      resultFlagged('w') ? 1 : 0;
+    msg['BlackFlagged'] = (isOutOfTime && game.winner === 'white') || (game.blackClockSecs === 0 && game.winner === 'white') ||
+      resultFlagged('b') ? 1 : 0;
   }
 
   if (extra) {
@@ -854,30 +1668,39 @@ function sendBoardCore(expanded, statusText, game, activeColor, extra) {
     var anyChanged = false;
     for (var key2 in msg) {
       if (!msg.hasOwnProperty(key2)) continue;
-      if (s_lastSentBoardMsg[key2] !== msg[key2]) {
+      // StatusText always goes along: the watch rewrites its status line
+      // by itself ("Checking stream...", "TV feed lost, retrying..."), so
+      // "unchanged since we last sent it" doesn't mean it's still showing.
+      if (key2 === 'StatusText' || s_lastSentBoardMsg[key2] !== msg[key2]) {
         diff[key2] = msg[key2];
         anyChanged = true;
       }
     }
     s_lastSentBoardMsg = msg;
-    if (!anyChanged) return; // nothing actually changed - skip the round trip entirely
+    if (!anyChanged) { // nothing actually changed - skip the round trip entirely
+      requestEvalForBoard(expanded, activeColor);
+      return;
+    }
     toSend = diff;
   } else {
     s_lastSentBoardMsg = msg;
   }
 
-  Pebble.sendAppMessage(
+  sendToWatch(
     toSend,
     function () { /* delivered */ },
     function (err) {
       console.log('lichess-tv: sendAppMessage failed: ' + JSON.stringify(err));
     }
   );
+  // After the board, never before: the watch files each eval under the
+  // most recent move it has received.
+  requestEvalForBoard(expanded, activeColor);
 }
 
 function sendStatusOnly(statusText) {
   invalidateBoardSendCache();
-  Pebble.sendAppMessage(
+  sendToWatch(
     { 'StatusText': statusText },
     function () { /* delivered */ },
     function (err) {
@@ -893,12 +1716,11 @@ function sendStreamAliveReply() {
   var msg;
   if (xhrAlive) {
     invalidateBoardSendCache();
-    var modeLabel = (STREAM_MODE === STREAM_MODE_BROADCAST) ? 'Broadcast' : 'Lichess TV';
     var whiteSecs = applyLatencyCompensation(s_prevWhiteSecs, s_activeColor === 'w');
     var blackSecs = applyLatencyCompensation(s_prevBlackSecs, s_activeColor === 'b');
     msg = {
       'StreamAlive': 1,
-      'StatusText': STATUS_LABEL + ' \u2022 ' + modeLabel + ' \u2022 live',
+      'StatusText': liveStatusText(currentLiveLabel()),
       'WhiteClockSecs': (typeof whiteSecs === 'number') ? Math.round(whiteSecs) : -1,
       'BlackClockSecs': (typeof blackSecs === 'number') ? Math.round(blackSecs) : -1,
       'ActiveColor': s_activeColor || ''
@@ -912,7 +1734,7 @@ function sendStreamAliveReply() {
     msg = { 'StreamAlive': s_streamerWaitingOffline ? 1 : 0 };
   }
 
-  Pebble.sendAppMessage(
+  sendToWatch(
     msg,
     function () { /* delivered */ },
     function (err) {
@@ -934,8 +1756,13 @@ function boardPartOf(fenFull) {
 // not every line in the feed includes an id.
 function detectAndHandleNewGame(game, newBoardPart) {
   if (game.gameId && s_currentGameId && game.gameId !== s_currentGameId) {
-    s_currentGameId = game.gameId;
+    // Reset first - resetGameTracking clears s_currentGameId, and setting
+    // it beforehand left it null, so the *next* game change by id went
+    // undetected (only the piece-count check below could catch it, which
+    // misses e.g. an aborted game followed by a fresh one - leaving "Game
+    // aborted" up while the new game was being played).
     resetGameTracking();
+    s_currentGameId = game.gameId;
     s_lastFen = null;
     return true;
   }
@@ -949,6 +1776,7 @@ function detectAndHandleNewGame(game, newBoardPart) {
     var newExpanded = expandFenBoard(newBoardPart);
     if (prevExpanded && newExpanded && pieceCount(newExpanded) > pieceCount(prevExpanded)) {
       resetGameTracking();
+      s_currentGameId = game.gameId || null;
       s_lastFen = null;
       return true;
     }
@@ -1069,7 +1897,14 @@ function handleBroadcastStreamData(xhr) {
   }
   if (!block) return;
 
+  setGameLink(broadcastGameLink(pgnTag(block, 'GameURL'), BROADCAST_ROUND_ID));
   var result = pgnTag(block, 'Result') || '*';
+  // Before the unchanged-board early return below: a game can end (e.g. by
+  // resignation) without another move being played.
+  if (result === '1-0') setGameResult('w', '');
+  else if (result === '0-1') setGameResult('b', '');
+  else if (result === '1/2-1/2') setGameResult('d', '');
+  else if (s_gameResult) setGameResult('', ''); // result withdrawn (e.g. a correction)
   var moves = tokenizeMovetext(pgnMovetext(block));
   var replay = replayGameToBoard(moves);
 
@@ -1116,6 +1951,10 @@ function handleBroadcastStreamData(xhr) {
     ? (STATUS_LABEL + ' \u2022 Broadcast \u2022 live')
     : (STATUS_LABEL + ' \u2022 ' + result);
 
+
+  var lastMove = (replay.applied > 0) ? moves[replay.applied - 1] : null;
+  s_nextPgnEval = (lastMove && (lastMove.evalCp !== null || lastMove.evalMate !== null))
+    ? { cp: lastMove.evalCp, mate: lastMove.evalMate } : null;
   sendBoardDirect(replay.board, statusText, game, s_activeColor, extra);
   s_lastPingSentAt = Date.now();
 }
@@ -1156,6 +1995,8 @@ var s_streamerRecheckTimer = null;
 var s_streamerWaitingOffline = false;
 
 function resetGameStreamState() {
+  resetEval();
+  setGameResult('', '');
   s_gameStreamWhiteName = '';
   s_gameStreamBlackName = '';
   s_gameStreamWhiteRating = '';
@@ -1285,8 +2126,11 @@ function applyGameStreamLine(obj) {
   // must go out with no active color - otherwise the watch's local
   // per-second clock ticker would keep counting down a clock that isn't
   // actually running anymore.
-  var isTerminal = !!(obj.status && obj.status !== 'started' && obj.status !== 'created');
+  // (status arrives as { id, name } - comparing the object itself to
+  // 'started' used to make every status-bearing line look terminal.)
+  var isTerminal = isFinishedStatus(lichessStatusName(obj.status));
   if (isTerminal) {
+    applyLichessGameEnd(obj);
     scheduleStreamerRecheck();
   }
 
@@ -1334,7 +2178,7 @@ function applyGameStreamLine(obj) {
 
   saveStreamerSnapshot(obj.fen, game, extra.LastMoveSAN);
 
-  var statusText = STATUS_LABEL + ' \u2022 Streamer \u2022 ' + (isTerminal ? 'game over' : 'live');
+  var statusText = liveStatusText(STATUS_LABEL + ' \u2022 Streamer \u2022 ' + (isTerminal ? 'game over' : 'live'));
   sendBoard(boardPart, statusText, game, activeColor, extra);
   s_lastPingSentAt = Date.now();
 }
@@ -1392,6 +2236,11 @@ function handleTvStreamData(xhr) {
 
   updateHeadToHeadScore(game.whiteName, game.blackName, isNewGame);
 
+  if (game.gameId) {
+    watchTvGameEnd(game.gameId);
+    setGameLink('https://lichess.org/' + game.gameId);
+  }
+
   if (game.fen) {
     var boardPart = game.fen.split(' ')[0];
 
@@ -1407,7 +2256,7 @@ function handleTvStreamData(xhr) {
       }
 
       s_lastFen = game.fen;
-      sendBoard(boardPart, STATUS_LABEL + ' \u2022 Lichess TV \u2022 live', game, activeColor, extra);
+      sendBoard(boardPart, liveStatusText(STATUS_LABEL + ' \u2022 Lichess TV \u2022 live'), game, activeColor, extra);
       s_lastPingSentAt = Date.now();
       return;
     }
@@ -1416,7 +2265,7 @@ function handleTvStreamData(xhr) {
   var now = Date.now();
   if (now - s_lastPingSentAt >= KEEPALIVE_PING_MIN_INTERVAL_MS) {
     s_lastPingSentAt = now;
-    sendStatusOnly(STATUS_LABEL + ' \u2022 Lichess TV \u2022 live');
+    sendStatusOnly(liveStatusText(STATUS_LABEL + ' \u2022 Lichess TV \u2022 live'));
   }
 }
 
@@ -1482,7 +2331,11 @@ function connectStream() {
 
 function sendChannelSwitching(statusText, isBroadcast, isStreamer) {
   invalidateBoardSendCache();
-  Pebble.sendAppMessage(
+  resetEval();
+  stopWatchingTvGameEnd();
+  setGameResult('', '');
+  setGameLink('');
+  sendToWatch(
     {
       'StatusText': statusText,
       'WhiteClockSecs': -1,
@@ -1509,13 +2362,14 @@ function sendQueuedMessages(msgs, onDone) {
   function sendNext() {
     if (i >= msgs.length) { if (onDone) onDone(); return; }
     var msg = msgs[i++];
-    Pebble.sendAppMessage(msg, sendNext, function (err) {
+    sendToWatch(msg, sendNext, function (err) {
       console.log('lichess-tv: queued send failed: ' + JSON.stringify(err));
       sendNext();
     });
   }
   sendNext();
 }
+
 
 // Fetches https://lichess.org/api/broadcast (one JSON object per line, each
 // a full tournament plus every one of its rounds) and reports back up to
@@ -1541,6 +2395,12 @@ function sendQueuedMessages(msgs, onDone) {
 //      any labels that still collide get numbered ("Name", "Name (2)",
 //      "Name (3)"...) so two genuinely different broadcasts never render
 //      as indistinguishable rows.
+//   3. Grouped events (obj.group set - e.g. "Prague International Chess
+//      Festival 2027 | Masters" / "| Challengers" / "| Futures") all share
+//      a long common prefix, so once the watch truncated them they looked
+//      like the same broadcast repeated. For those the row title is just
+//      the section ("Masters"), and the round + group name go in the
+//      subtitle instead - the part that tells rows apart is what shows.
 function fetchBroadcastList() {
   var xhr = new XMLHttpRequest();
   xhr.onreadystatechange = function () {
@@ -1548,6 +2408,7 @@ function fetchBroadcastList() {
 
     var items = [];
     var seenRoundIds = {};
+    var seenTourIds = {};
     var labelCounts = {};
     try {
       var lines = (xhr.responseText || '').split('\n');
@@ -1566,18 +2427,36 @@ function fetchBroadcastList() {
         }
         if (!chosen || !chosen.id) continue;
         if (seenRoundIds[chosen.id]) continue;
+        if (tour.id && seenTourIds[tour.id]) continue;
         seenRoundIds[chosen.id] = true;
+        if (tour.id) seenTourIds[tour.id] = true;
 
-        var label = tour.name || 'Broadcast';
-        if (chosen.name && label.indexOf(chosen.name) === -1) {
-          label += ' - ' + chosen.name;
+        var tourName = tour.name || 'Broadcast';
+        var roundName = chosen.name || '';
+        var group = (typeof obj.group === 'string') ? obj.group : '';
+
+        // Full label for the board's status line, same as before.
+        var fullLabel = tourName;
+        if (roundName && fullLabel.indexOf(roundName) === -1) {
+          fullLabel += ' - ' + roundName;
         }
 
-        var count = (labelCounts[label] || 0) + 1;
-        labelCounts[label] = count;
-        var displayLabel = (count > 1) ? (label + ' (' + count + ')') : label;
+        var title = tourName;
+        var sub = '';
+        if (group && tourName.indexOf(group) === 0 && tourName.length > group.length) {
+          title = tourName.slice(group.length).replace(/^[\s|:\-–—]+/, '') || tourName;
+          sub = group;
+        }
+        if (roundName && title.indexOf(roundName) === -1) {
+          sub = sub ? (roundName + ' • ' + sub) : roundName;
+        }
 
-        items.push({ id: chosen.id, name: displayLabel });
+        var labelKey = title + '\n' + sub;
+        var count = (labelCounts[labelKey] || 0) + 1;
+        labelCounts[labelKey] = count;
+        if (count > 1) title += ' (' + count + ')';
+
+        items.push({ id: chosen.id, name: title, sub: sub, fullLabel: fullLabel });
       }
     } catch (e) {
       console.log('lichess-tv: broadcast list parse failed: ' + e);
@@ -1585,22 +2464,27 @@ function fetchBroadcastList() {
 
     var msgs = [];
     for (var idx = 0; idx < items.length; idx++) {
-      s_broadcastNameById[items[idx].id] = items[idx].name;
-      msgs.push({ 'BroadcastIndex': idx, 'BroadcastId': items[idx].id, 'BroadcastName': items[idx].name });
+      s_broadcastNameById[items[idx].id] = items[idx].fullLabel;
+      msgs.push({
+        'BroadcastIndex': idx,
+        'BroadcastId': items[idx].id,
+        'BroadcastName': utf8Truncate(items[idx].name, BROADCAST_NAME_MAX_BYTES),
+        'BroadcastSubtitle': utf8Truncate(items[idx].sub, BROADCAST_SUB_MAX_BYTES)
+      });
     }
     msgs.push({ 'BroadcastListDone': 1, 'BroadcastCount': items.length });
     sendQueuedMessages(msgs);
   };
   xhr.onerror = function () {
     console.log('lichess-tv: broadcast list fetch failed');
-    Pebble.sendAppMessage({ 'BroadcastListDone': 1, 'BroadcastCount': 0 });
+    sendToWatch({ 'BroadcastListDone': 1, 'BroadcastCount': 0 });
   };
   try {
     xhr.open('GET', 'https://lichess.org/api/broadcast?nb=50', true);
     xhr.send();
   } catch (e) {
     console.log('lichess-tv: broadcast list open failed: ' + e);
-    Pebble.sendAppMessage({ 'BroadcastListDone': 1, 'BroadcastCount': 0 });
+    sendToWatch({ 'BroadcastListDone': 1, 'BroadcastCount': 0 });
   }
 }
 
@@ -1640,14 +2524,14 @@ function fetchRoundGames(roundId) {
   };
   xhr.onerror = function () {
     console.log('lichess-tv: round game list fetch failed');
-    Pebble.sendAppMessage({ 'GameListDone': 1 });
+    sendToWatch({ 'GameListDone': 1 });
   };
   try {
     xhr.open('GET', 'https://lichess.org/api/broadcast/round/' + roundId + '.pgn', true);
     xhr.send();
   } catch (e) {
     console.log('lichess-tv: round game list open failed: ' + e);
-    Pebble.sendAppMessage({ 'GameListDone': 1 });
+    sendToWatch({ 'GameListDone': 1 });
   }
 }
 
@@ -1772,14 +2656,14 @@ function fetchStreamerList() {
   };
   xhr.onerror = function () {
     console.log('lichess-tv: streamer list fetch failed');
-    Pebble.sendAppMessage({ 'StreamerListDone': 1, 'StreamerCount': 0 });
+    sendToWatch({ 'StreamerListDone': 1, 'StreamerCount': 0 });
   };
   try {
     xhr.open('GET', 'https://lichess.org/api/streamer/live', true);
     xhr.send();
   } catch (e) {
     console.log('lichess-tv: streamer list open failed: ' + e);
-    Pebble.sendAppMessage({ 'StreamerListDone': 1, 'StreamerCount': 0 });
+    sendToWatch({ 'StreamerListDone': 1, 'StreamerCount': 0 });
   }
 }
 
@@ -1859,6 +2743,7 @@ function switchToStreamerGame(username, isBackgroundRecheck) {
     sendScoreUpdate('', '');
 
     console.log('lichess-tv: switching to streamer "' + username + '" game ' + gameInfo.id);
+    setGameLink('https://lichess.org/' + gameInfo.id);
     connectStream();
   };
   lookup.onerror = function () {
@@ -1875,6 +2760,15 @@ function switchToStreamerGame(username, isBackgroundRecheck) {
 
 Pebble.addEventListener('appmessage', function (e) {
   var payload = e.payload || {};
+  for (var settingKey in WATCH_SETTING_STORAGE_KEYS) {
+    if (typeof payload[settingKey] !== 'undefined') {
+      try { localStorage.setItem(WATCH_SETTING_STORAGE_KEYS[settingKey], parseInt(payload[settingKey], 10) || 0); } catch (err) {}
+    }
+  }
+  if (typeof payload.EvalBarFlags !== 'undefined' || typeof payload.EvalEngine !== 'undefined' ||
+      typeof payload.ShowBestMove !== 'undefined') {
+    onEvalSettingsChanged();
+  }
   if (typeof payload.SelectedChannel !== 'undefined') {
     setChannel(payload.SelectedChannel);
   }
@@ -1908,10 +2802,45 @@ Pebble.addEventListener('appmessage', function (e) {
 Pebble.addEventListener('showConfiguration', function () {
   var savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || '0';
   var savedSize = localStorage.getItem(STORAGE_KEY_SIZE) || '0';
-  var savedWristFlick = localStorage.getItem(STORAGE_KEY_WRIST_FLICK) || '1';
-  var savedHighlight = localStorage.getItem(STORAGE_KEY_HIGHLIGHT) || '4';
+  var savedWristFlick = localStorage.getItem(STORAGE_KEY_WRIST_FLICK) || '0';
+  var savedShowBestMove = String(getBestMoveMode());
+  var savedPieceSet = localStorage.getItem(STORAGE_KEY_PIECE_SET) || '0';
+  var savedEvalFlags = getEvalFlags();
+  var savedEvalEngine = String(getEvalEngine());
+  var savedBacklight = String(parseInt(localStorage.getItem(STORAGE_KEY_BACKLIGHT), 10) || 0);
   var savedLatency = String(sanitizeLatencyMs(localStorage.getItem(STORAGE_KEY_LATENCY) || DEFAULT_LATENCY_COMPENSATION_MS));
   var savedInactivityTimeout = String(sanitizeInactivityTimeoutMin(localStorage.getItem(STORAGE_KEY_INACTIVITY_TIMEOUT)));
+  var savedDarkMode = (localStorage.getItem(STORAGE_KEY_DARK_MODE) === '0') ? '0' : '1';
+  var onOff = '<option value="1">On</option><option value="0">Off</option>';
+  // Round watches have a single fixed board size (see lichess-tv.c), so
+  // there's nothing to choose there.
+  var isRound = false;
+  try {
+    var watchInfo = Pebble.getActiveWatchInfo ? Pebble.getActiveWatchInfo() : null;
+    isRound = !!watchInfo && (watchInfo.platform === 'gabbro' || watchInfo.platform === 'chalk');
+  } catch (e) {}
+  var pieceSetOptions = '';
+  for (var ps = 0; ps < PIECE_SET_NAMES.length; ps++) {
+    pieceSetOptions += '<option value="' + ps + '">' + PIECE_SET_NAMES[ps] + (ps === 0 ? ' (Default)' : '') + '</option>';
+  }
+
+  // Laid out like the watch's own Settings menu: single settings are rows
+  // with their control on the right, and Appearance / Eval Bar / Connection
+  // & Power are collapsible groups (<details>) whose closed header shows a
+  // one-line summary, like the watch's submenu subtitles.
+  function row(label, id, options) {
+    return '<div class="row"><span class="row-label">' + label + '</span>' +
+      '<select id="' + id + '">' + options + '</select></div>';
+  }
+  function field(label, id, options, hidden) {
+    return '<div class="field"' + (hidden ? ' style="display:none"' : '') + '><label for="' + id + '">' + label +
+      '</label><select id="' + id + '">' + options + '</select></div>';
+  }
+  function group(title, summaryId, fields) {
+    return '<details class="group"><summary><span class="group-text"><span class="row-label">' + title +
+      '</span><span class="summary" id="' + summaryId + '"></span></span><span class="chev">&#8250;</span></summary>' +
+      '<div class="fields">' + fields + '</div></details>';
+  }
 
   var html = '<!DOCTYPE html><html><head>' +
   '<meta charset="utf-8">' +
@@ -1923,16 +2852,24 @@ Pebble.addEventListener('showConfiguration', function () {
   '.page-header .mark { width: 10px; height: 10px; border-radius: 3px; background: #629924; flex-shrink: 0; }' +
   '.page-header h2 { margin: 0; color: #e2e2e2; font-size: 19px; font-weight: 600; }' +
 
-  '.section { background: #1c1a17; border: 1px solid #2a2824; border-radius: 10px; margin-bottom: 18px; overflow: hidden; }' +
-  '.section-header { padding: 13px 16px 10px; }' +
-  '.section-header .title { color: #d3d3d3; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }' +
-  '.section-header .desc { color: #6e6b66; font-size: 12px; margin-top: 2px; }' +
-
+  '.list { background: #1c1a17; border: 1px solid #2a2824; border-radius: 10px; overflow: hidden; margin-bottom: 18px; }' +
+  '.list > * + * { border-top: 1px solid #262421; }' +
+  '.row, summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; min-height: 56px; }' +
+  '.row-label { color: #e2e2e2; font-size: 16px; font-weight: 600; }' +
+  '.row select { width: 46%; }' +
+  'summary { cursor: pointer; list-style: none; }' +
+  'summary::-webkit-details-marker { display: none; }' +
+  '.group-text { display: flex; flex-direction: column; min-width: 0; }' +
+  '.summary { color: #8a8782; font-size: 13px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }' +
+  '.chev { color: #6e6b66; font-size: 26px; line-height: 1; transition: transform 0.15s ease; }' +
+  'details[open] .chev { transform: rotate(90deg); }' +
+  '.fields { background: #191714; border-top: 1px solid #262421; }' +
   '.field { padding: 12px 16px 14px; }' +
-  '.field + .field { border-top: 1px solid #262421; }' +
+  '.field + .field { border-top: 1px solid #23211e; }' +
   'label { display: block; font-weight: 600; margin-bottom: 8px; color: #959595; font-size: 12px; letter-spacing: 0.2px; }' +
   'select { width: 100%; padding: 12px; font-size: 16px; border-radius: 4px; border: 1px solid #363431; background: #262421; color: #e2e2e2; outline: none; -webkit-appearance: none; }' +
   'select:focus { border-color: #3692e7; }' +
+  '.note { color: #6e6b66; font-size: 12px; margin: -8px 4px 18px; }' +
 
   'button { width: 100%; padding: 14px; font-size: 16px; background: #629924; color: #ffffff; border: none; border-radius: 4px; font-weight: bold; margin-top: 4px; cursor: pointer; transition: background 0.15s ease; }' +
   'button:active { background: #52801e; }' +
@@ -1940,76 +2877,87 @@ Pebble.addEventListener('showConfiguration', function () {
 
   '<div class="page-header"><span class="mark"></span><h2>Lichess TV Settings</h2></div>' +
 
-  '<div class="section">' +
-  '<div class="section-header"><div class="title">Board</div><div class="desc">Appearance while a game is live</div></div>' +
-  '<div class="field"><label>Board Theme</label>' +
-  '<select id="theme">' +
-  '<option value="0">Brown (Default)</option>' +
-  '<option value="1">Blue2</option>' +
-  '<option value="2">Green</option>' +
-  '<option value="3">Olive</option>' +
-  '<option value="4">Gray</option>' +
-  '<option value="5">Purple</option>' +
-  '<option value="6">Purple-Diag</option>' +
-  '<option value="7">Leather</option>' +
-  '<option value="8">Pink</option>' +
-  '</select></div>' +
-  '<div class="field"><label>Board Size</label>' +
-  '<select id="size">' +
-  '<option value="0">Big</option>' +
-  '<option value="1">Biggest (Edge to Edge)</option>' +
-  '</select></div>' +
-  '<div class="field"><label>Last Move Highlight</label>' +
-  '<select id="highlight">' +
-  '<option value="0">Off</option>' +
-  '<option value="1">Blue</option>' +
-  '<option value="2">Blue2</option>' +
-  '<option value="3">Green</option>' +
-  '<option value="4">Green2</option>' +
-  '</select></div>' +
-  '<div class="field"><label>Wrist Flick to Flip Board</label>' +
-  '<select id="wristFlick">' +
-  '<option value="0">Off</option>' +
-  '<option value="1">On</option>' +
-  '</select></div>' +
+  '<div class="list">' +
+  row('Backlight', 'backlight',
+    '<option value="0">Off (Default)</option><option value="1">Low</option>' +
+    '<option value="2">Medium</option><option value="3">High</option>') +
+  group('Appearance', 'appearanceSummary',
+    field('Theme', 'darkMode', '<option value="1">Dark (Default)</option><option value="0">Light</option>') +
+    field('Piece Set', 'pieceSet', pieceSetOptions) +
+    field('Board Theme', 'theme',
+      '<option value="0">Brown (Default)</option><option value="1">Blue2</option><option value="2">Green</option>' +
+      '<option value="3">Olive</option><option value="4">Gray</option><option value="5">Purple</option>' +
+      '<option value="6">Purple-Diag</option><option value="7">Leather</option><option value="8">Pink</option>') +
+    field('Board Size', 'size', '<option value="0">Big</option><option value="1">Biggest (Edge to Edge)</option>', isRound)) +
+  group('Eval Bar', 'evalSummary',
+    field('Eval Bar', 'evalOn', onOff) +
+    field('Lichess TV', 'evalTv', onOff) +
+    field('Broadcasts', 'evalBroadcasts', onOff) +
+    field('Streamers', 'evalStreamers', onOff) +
+    field('Engine (when Lichess has no eval)', 'evalEngine',
+      '<option value="0">On phone - Stockfish 19 (Default)</option><option value="1">chess-api.com</option>' +
+      '<option value="2">stockfish.online</option>')) +
+  row('Show Best Move', 'showBestMove',
+    '<option value="1">On (Default)</option><option value="2">Analysis View Only</option><option value="0">Off</option>') +
+  row('Wrist Flick to Flip', 'wristFlick', '<option value="0">Off</option><option value="1">On</option>') +
+  group('Connection &amp; Power', 'connectionSummary',
+    field('Latency Compensation', 'latency',
+      '<option value="250">250 ms</option><option value="500">500 ms (Default)</option>' +
+      '<option value="750">750 ms</option><option value="1000">1000 ms</option>') +
+    field('Inactivity Timeout', 'inactivityTimeout',
+      '<option value="0">Off (Default)</option><option value="2">2 minutes</option><option value="3">3 minutes</option>' +
+      '<option value="5">5 minutes</option><option value="10">10 minutes</option>')) +
   '</div>' +
-
-  '<div class="section">' +
-  '<div class="section-header"><div class="title">Connection &amp; Power</div><div class="desc">Clock accuracy and battery life</div></div>' +
-  '<div class="field"><label>Latency Compensation</label>' +
-  '<select id="latency">' +
-  '<option value="250">250 ms</option>' +
-  '<option value="500">500 ms (Default)</option>' +
-  '<option value="750">750 ms</option>' +
-  '<option value="1000">1000 ms</option>' +
-  '</select></div>' +
-  '<div class="field"><label>Inactivity Timeout</label>' +
-  '<select id="inactivityTimeout">' +
-  '<option value="0">Off (Default)</option>' +
-  '<option value="2">2 minutes</option>' +
-  '<option value="3">3 minutes</option>' +
-  '<option value="5">5 minutes</option>' +
-  '<option value="10">10 minutes</option>' +
-  '</select></div>' +
-  '</div>' +
+  '<div class="note">Settings changed on the watch show up here the next time this page is opened.</div>' +
 
   '<button onclick="save()">Save Settings</button>' +
   '<script>' +
-  'document.getElementById("theme").value = "' + savedTheme + '";' +
-  'document.getElementById("size").value = "' + savedSize + '";' +
-  'document.getElementById("wristFlick").value = "' + savedWristFlick + '";' +
-  'document.getElementById("highlight").value = "' + savedHighlight + '";' +
-  'document.getElementById("latency").value = "' + savedLatency + '";' +
-  'document.getElementById("inactivityTimeout").value = "' + savedInactivityTimeout + '";' +
+  'function el(id) { return document.getElementById(id); }' +
+  'function text(id) { var s = el(id); return s.options[s.selectedIndex].text.replace(" (Default)", ""); }' +
+  'el("theme").value = "' + savedTheme + '";' +
+  'el("size").value = "' + savedSize + '";' +
+  'el("wristFlick").value = "' + savedWristFlick + '";' +
+  'el("showBestMove").value = "' + savedShowBestMove + '";' +
+  'el("latency").value = "' + savedLatency + '";' +
+  'el("inactivityTimeout").value = "' + savedInactivityTimeout + '";' +
+  'el("darkMode").value = "' + savedDarkMode + '";' +
+  'el("pieceSet").value = "' + savedPieceSet + '";' +
+  'el("backlight").value = "' + savedBacklight + '";' +
+  'el("evalOn").value = "' + ((savedEvalFlags & EVAL_FLAG_ON) ? 1 : 0) + '";' +
+  'el("evalTv").value = "' + ((savedEvalFlags & EVAL_FLAG_TV) ? 1 : 0) + '";' +
+  'el("evalBroadcasts").value = "' + ((savedEvalFlags & EVAL_FLAG_BROADCASTS) ? 1 : 0) + '";' +
+  'el("evalStreamers").value = "' + ((savedEvalFlags & EVAL_FLAG_STREAMERS) ? 1 : 0) + '";' +
+  'el("evalEngine").value = "' + savedEvalEngine + '";' +
+  // Group summaries - same wording as the watch's Settings subtitles.
+  'function refreshSummaries() {' +
+  '  el("appearanceSummary").textContent = text("darkMode") + ", " + text("pieceSet");' +
+  '  var games = [];' +
+  '  if (el("evalTv").value === "1") games.push("TV");' +
+  '  if (el("evalBroadcasts").value === "1") games.push("Broadcasts");' +
+  '  if (el("evalStreamers").value === "1") games.push("Streamers");' +
+  '  el("evalSummary").textContent = el("evalOn").value !== "1" ? "Off" :' +
+  '    games.length === 3 ? "All games" : games.length ? games.join(", ") : "No games selected";' +
+  '  el("connectionSummary").textContent = "Latency " + text("latency") + ", timeout " + text("inactivityTimeout").toLowerCase();' +
+  '}' +
+  'var selects = document.getElementsByTagName("select");' +
+  'for (var i = 0; i < selects.length; i++) selects[i].addEventListener("change", refreshSummaries);' +
+  'refreshSummaries();' +
   'function save() {' +
-  '  var theme = parseInt(document.getElementById("theme").value, 10);' +
-  '  var size = parseInt(document.getElementById("size").value, 10);' +
-  '  var wristFlick = parseInt(document.getElementById("wristFlick").value, 10);' +
-  '  var highlight = parseInt(document.getElementById("highlight").value, 10);' +
-  '  var latency = parseInt(document.getElementById("latency").value, 10);' +
-  '  var inactivityTimeout = parseInt(document.getElementById("inactivityTimeout").value, 10);' +
+  '  var theme = parseInt(el("theme").value, 10);' +
+  '  var size = parseInt(el("size").value, 10);' +
+  '  var wristFlick = parseInt(el("wristFlick").value, 10);' +
+  '  var showBestMove = parseInt(el("showBestMove").value, 10);' +
+  '  var latency = parseInt(el("latency").value, 10);' +
+  '  var inactivityTimeout = parseInt(el("inactivityTimeout").value, 10);' +
+  '  var darkMode = parseInt(el("darkMode").value, 10);' +
+  '  var pieceSet = parseInt(el("pieceSet").value, 10);' +
+  '  var backlight = parseInt(el("backlight").value, 10);' +
+  '  function flag(id, bit) { return el(id).value === "1" ? bit : 0; }' +
+  '  var evalFlags = flag("evalOn", ' + EVAL_FLAG_ON + ') | flag("evalTv", ' + EVAL_FLAG_TV + ') | ' +
+  '    flag("evalBroadcasts", ' + EVAL_FLAG_BROADCASTS + ') | flag("evalStreamers", ' + EVAL_FLAG_STREAMERS + ');' +
+  '  var evalEngine = parseInt(el("evalEngine").value, 10);' +
   '  var return_to = new URLSearchParams(window.location.search).get("return_to") || "pebblejs://close#";' +
-  '  window.location.href = return_to + encodeURIComponent(JSON.stringify({ theme: theme, size: size, wristFlick: wristFlick, highlight: highlight, latency: latency, inactivityTimeout: inactivityTimeout }));' +
+  '  window.location.href = return_to + encodeURIComponent(JSON.stringify({ theme: theme, size: size, wristFlick: wristFlick, showBestMove: showBestMove, latency: latency, inactivityTimeout: inactivityTimeout, darkMode: darkMode, pieceSet: pieceSet, evalFlags: evalFlags, evalEngine: evalEngine, backlight: backlight }));' +
   '}' +
   '</script></body></html>';
 
@@ -2024,26 +2972,47 @@ Pebble.addEventListener('webviewclosed', function (e) {
     var theme = parseInt(config.theme, 10);
     var size = parseInt(config.size, 10);
     var wristFlick = parseInt(config.wristFlick, 10) || 0;
-    var highlight = parseInt(config.highlight, 10) || 0;
+    var backlight = parseInt(config.backlight, 10);
+    if (isNaN(backlight) || backlight < 0 || backlight > 3) backlight = 0;
+    var showBestMove = parseInt(config.showBestMove, 10);
+    if (showBestMove !== BEST_MOVE_OFF && showBestMove !== BEST_MOVE_ANALYSIS_ONLY) showBestMove = BEST_MOVE_ON;
     var latency = sanitizeLatencyMs(config.latency);
     var inactivityTimeout = sanitizeInactivityTimeoutMin(config.inactivityTimeout);
+    var darkMode = (parseInt(config.darkMode, 10) === 0) ? 0 : 1;
+    var pieceSet = parseInt(config.pieceSet, 10);
+    if (isNaN(pieceSet) || pieceSet < 0 || pieceSet >= PIECE_SET_NAMES.length) pieceSet = 0;
+    var evalFlags = parseInt(config.evalFlags, 10);
+    if (isNaN(evalFlags) || evalFlags < 0 || evalFlags > EVAL_FLAG_ALL) evalFlags = DEFAULT_EVAL_FLAGS;
+    var evalEngine = parseInt(config.evalEngine, 10);
+    if (evalEngine !== EVAL_ENGINE_CHESS_API && evalEngine !== EVAL_ENGINE_STOCKFISH_ONLINE) evalEngine = EVAL_ENGINE_PHONE;
 
     localStorage.setItem(STORAGE_KEY_THEME, theme);
     localStorage.setItem(STORAGE_KEY_SIZE, size);
     localStorage.setItem(STORAGE_KEY_WRIST_FLICK, wristFlick);
-    localStorage.setItem(STORAGE_KEY_HIGHLIGHT, highlight);
+    localStorage.setItem(STORAGE_KEY_SHOW_BEST_MOVE, showBestMove);
+    localStorage.setItem(STORAGE_KEY_BACKLIGHT, backlight);
     localStorage.setItem(STORAGE_KEY_LATENCY, latency);
     localStorage.setItem(STORAGE_KEY_INACTIVITY_TIMEOUT, inactivityTimeout);
+    localStorage.setItem(STORAGE_KEY_DARK_MODE, darkMode);
+    localStorage.setItem(STORAGE_KEY_PIECE_SET, pieceSet);
+    localStorage.setItem(STORAGE_KEY_EVAL_FLAGS, evalFlags);
+    localStorage.setItem(STORAGE_KEY_EVAL_ENGINE, evalEngine);
 
     s_latencyCompensationMs = latency;
 
-    Pebble.sendAppMessage({
+    sendToWatch({
       'BoardTheme': theme,
       'BoardSize': size,
       'WristFlickEnabled': wristFlick,
-      'BoardHighlight': highlight,
-      'InactivityTimeoutMin': inactivityTimeout
+      'ShowBestMove': showBestMove,
+      'Backlight': backlight,
+      'InactivityTimeoutMin': inactivityTimeout,
+      'DarkMode': darkMode,
+      'PieceSet': pieceSet,
+      'EvalBarFlags': evalFlags,
+      'EvalEngine': evalEngine
     });
+    onEvalSettingsChanged();
   } catch (err) {
     console.log('lichess-tv: failed to parse config response: ' + err);
   }
@@ -2139,24 +3108,22 @@ Pebble.addEventListener('ready', function () {
     }
   } catch (e) {}
 
-  var savedTheme = parseInt(localStorage.getItem(STORAGE_KEY_THEME) || '0', 10);
-  var savedSize = parseInt(localStorage.getItem(STORAGE_KEY_SIZE) || '0', 10);
-  var savedWristFlick = parseInt(localStorage.getItem(STORAGE_KEY_WRIST_FLICK) || '0', 10);
-  var savedHighlight = parseInt(localStorage.getItem(STORAGE_KEY_HIGHLIGHT) || '0', 10);
   s_latencyCompensationMs = sanitizeLatencyMs(localStorage.getItem(STORAGE_KEY_LATENCY) || DEFAULT_LATENCY_COMPENSATION_MS);
   var savedInactivityTimeout = sanitizeInactivityTimeoutMin(localStorage.getItem(STORAGE_KEY_INACTIVITY_TIMEOUT));
 
   computeFeedUrlAndLabel();
   console.log('lichess-tv: pkjs ready, connecting to ' + FEED_URL);
+  prewarmEvalEngine();
 
-  Pebble.sendAppMessage(
+  sendToWatch(
     {
       'SelectedChannel': CHANNEL,
-      'BoardTheme': savedTheme,
-      'BoardSize': savedSize,
-      'WristFlickEnabled': savedWristFlick,
-      'BoardHighlight': savedHighlight,
-      'InactivityTimeoutMin': savedInactivityTimeout
+      'InactivityTimeoutMin': savedInactivityTimeout,
+      // Not the board/theme/piece settings themselves - the watch may have
+      // changed those from its own Settings menu while the phone wasn't
+      // listening, so ask it to report its current values back instead
+      // (mirrored via WATCH_SETTING_STORAGE_KEYS in the 'appmessage' listener).
+      'SyncSettings': 1
     },
     function () { /* delivered */ },
     function (err) {

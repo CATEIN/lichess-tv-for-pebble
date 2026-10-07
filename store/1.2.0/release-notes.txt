@@ -1,0 +1,16 @@
+1.2.0 - a big update:
+• Pebble Round 2 beta support
+• New analysis view (press DOWN twice): eval bar, engine's top 3 moves, players above and below the board
+• Best-move arrow (On / Analysis view only / Off)
+• Stockfish 19 runs on your phone for evals - or use Lichess cloud evals, chess-api.com or stockfish.online
+• Game results next to the ratings: who won and how (resigned, time, checkmate, draw)
+• UP + DOWN together flips the board into a QR code of the game to open it on your phone
+• Nearly all Lichess piece sets
+• Dark theme (now the default) and a new watch Settings menu, plus a grouped settings page on the phone
+• Backlight option: off / low / medium / high
+• Shortcuts: hold UP for the main menu, hold DOWN for settings
+• Pausing now works in the analysis view
+• Fixed duplicate-looking entries in the broadcast list
+• Fixed stale messages (e.g. "Game aborted") staying up while a new game was playing
+• Fixed the status line going blank for some broadcasts with long or accented names
+• Cyrillic and Greek tournament and player names are now shown in Latin letters instead of empty boxes

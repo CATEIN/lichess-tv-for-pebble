@@ -1,0 +1,10 @@
+# Build output
+build/
+.lock-waf*
+__pycache__/
+
+# Download cache for tools/build-piece-sets.py
+tools/.piece-cache/
+
+# Store upload staging (copies of store/<version>/<platform>/ files)
+store/*/upload/
