@@ -1,7 +1,27 @@
 #include <pebble.h>
 #include "piece_sets.h"
 
+// --- Pebble 2 Duo (flint) -------------------------------------------------
+//
+// 144x168 and black & white. The board fills the width (18px squares, so
+// "Big" and "Biggest" are the same board and there's no size setting), on
+// 1-bit piece sheets ("duo"/"duo_small" from tools/build-piece-sets.py)
+// whose pieces carry a white halo so they read on the dithered dark
+// squares - see fill_board_square. Anything drawn in a color elsewhere
+// falls back to plain black/white there (UI_COLOR).
+#if defined(PBL_PLATFORM_FLINT)
+#define DUO 1
+#define s_piece_set_big_ids      s_piece_set_duo_ids
+#define s_piece_set_biggest_ids  s_piece_set_duo_ids
+#define s_piece_set_small_ids    s_piece_set_duo_small_ids
+#endif
+#define UI_COLOR(color, bw) PBL_IF_COLOR_ELSE(color, bw)
+
+#if defined(DUO)
+#define BOARD_TOP         24
+#else
 #define BOARD_TOP         30
+#endif
 #define STATUS_HEIGHT     26
 #define STALE_TIMEOUT_MS  20000
 #define STREAM_CHECK_TIMEOUT_MS 6000
@@ -28,10 +48,17 @@
 #define TITLE_NAME_GAP    3
 #define NAME_WING_GAP     3
 #define WING_ICON_SIZE    14
+#if defined(DUO)
+#define CLOCK_WIDTH       52   // "1:02:05" is ~47px; leaves the names room on 144px
+#else
 #define CLOCK_WIDTH       70
+#endif
 #define ROW_HEIGHT        16
 
-#define TITLE_COLOR       GColorFromRGB(0xC5, 0x8C, 0x18)
+#define TITLE_COLOR       UI_COLOR(GColorFromRGB(0xC5, 0x8C, 0x18), theme_fg_color())
+// A flagged clock turns red; there's no red in black & white, where the
+// result chip next to the rating says it instead.
+#define FLAGGED_COLOR     UI_COLOR(GColorRed, theme_fg_color())
 
 // Head-to-head score badge (small green box) shown to the right of each
 // player's rating - see SCORE_BADGE_COLOR / layout_score_badge below.
@@ -137,7 +164,11 @@ typedef enum {
 // shrink - see board_layer_update_proc.
 #define PLAYER_BLOCK_HEIGHT     34
 #define EVERYTHING_GAP          2
+#if defined(DUO)
+#define EVERYTHING_SQUARE_SIZE  12   // two player blocks leave 96px of 168
+#else
 #define EVERYTHING_SQUARE_SIZE  PBL_IF_ROUND_ELSE(17, 19)
+#endif
 #define VIEW_SLIDE_MS           240
 #define VIEW_MORPH_MS           230
 // Once the board has shrunk into the everything view, the eval bar and
@@ -459,7 +490,13 @@ static char s_last_move[8] = "";
 // size in a uint16_t - and this buffer alone would push it over. The heap
 // comes out of the same 128KB app budget, so nothing is lost by it.
 #define MAX_MOVE_HISTORY            64
+#if defined(DUO)
+// The Duo's 64KB app heap can't spare 200 entries (~28KB) on top of the
+// app itself, so its pause ceiling is lower.
+#define MAX_MOVE_HISTORY_PAUSE_CAP  80
+#else
 #define MAX_MOVE_HISTORY_PAUSE_CAP  200
+#endif
 
 typedef struct {
     char board[65];       // board only, no move counters (matches s_board)
@@ -703,6 +740,8 @@ static void load_piece_bitmaps_for_current_size(void) {
 static int board_square_size(GRect bounds) {
 #if defined(PBL_ROUND)
     return ROUND_SQUARE_SIZE;
+#elif defined(DUO)
+    return bounds.size.w / 8;
 #else
     return (s_current_board_size == BOARD_SIZE_BIGGEST) ? bounds.size.w / 8 : 24;
 #endif
@@ -719,6 +758,8 @@ static int board_rest_top(GRect bounds) {
 static int info_panel_height(GRect bounds) {
 #if defined(PBL_ROUND)
     return ROUND_INFO_HEIGHT;
+#elif defined(DUO)
+    return PLAYER_BLOCK_HEIGHT * 2;   // 32% of 168 is too short for both blocks
 #else
     return (bounds.size.h * 32) / 100;
 #endif
@@ -730,6 +771,37 @@ static GColor theme_bg_color(void) {
 
 static GColor theme_fg_color(void) {
     return s_dark_mode ? GColorWhite : GColorBlack;
+}
+
+// --- Saving settings ------------------------------------------------------
+//
+// Setters don't write to flash themselves: they're often called from the
+// AppMessage handler (the phone syncing settings), and a flash write there -
+// especially one that makes the settings file compact - goes deep enough to
+// overflow the Pebble 2 Duo's 2KB app stack. Instead they schedule one save
+// shortly after, from a timer (near the bottom of the stack), which also
+// coalesces the phone sending the same settings several times. Only keys
+// whose value actually changed are written.
+static AppTimer *s_settings_save_timer = NULL;
+static void save_settings(void);
+
+static void settings_save_timer_callback(void *data) {
+    s_settings_save_timer = NULL;
+    save_settings();
+}
+
+static void schedule_settings_save(void) {
+    if (!s_settings_save_timer) {
+        s_settings_save_timer = app_timer_register(300, settings_save_timer_callback, NULL);
+    }
+}
+
+static void persist_int_if_changed(uint32_t key, int value) {
+    if (!persist_exists(key) || persist_read_int(key) != value) persist_write_int(key, value);
+}
+
+static void persist_bool_if_changed(uint32_t key, bool value) {
+    if (!persist_exists(key) || persist_read_bool(key) != value) persist_write_bool(key, value);
 }
 
 static void reset_stale_timer(void);
@@ -1118,10 +1190,6 @@ static void draw_best_move_arrow(GContext *ctx, int sq_size, int from_idx, int t
     GPoint base = GPoint(to.x - dx * head_len / len, to.y - dy * head_len / len);
     int16_t px = -dy * head_half / len, py = dx * head_half / len; // perpendicular
 
-    graphics_context_set_stroke_color(ctx, BEST_MOVE_COLOR);
-    graphics_context_set_stroke_width(ctx, shaft_w);
-    graphics_draw_line(ctx, from, base);
-
     GPoint head[3] = {
         to,
         GPoint(base.x + px, base.y + py),
@@ -1129,8 +1197,23 @@ static void draw_best_move_arrow(GContext *ctx, int sq_size, int from_idx, int t
     };
     GPathInfo info = { .num_points = 3, .points = head };
     GPath *path = gpath_create(&info);
+
+#if defined(PBL_BW)
+    // Black on a white outline, so it reads over both square patterns.
+    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_context_set_stroke_width(ctx, shaft_w + 2);
+    graphics_draw_line(ctx, from, base);
     if (path) {
-        graphics_context_set_fill_color(ctx, BEST_MOVE_COLOR);
+        graphics_context_set_stroke_width(ctx, 3);
+        gpath_draw_outline(ctx, path);
+    }
+#endif
+    graphics_context_set_stroke_color(ctx, UI_COLOR(BEST_MOVE_COLOR, GColorBlack));
+    graphics_context_set_stroke_width(ctx, shaft_w);
+    graphics_draw_line(ctx, from, base);
+
+    if (path) {
+        graphics_context_set_fill_color(ctx, UI_COLOR(BEST_MOVE_COLOR, GColorBlack));
         gpath_draw_filled(ctx, path);
         gpath_destroy(path);
     }
@@ -1201,11 +1284,82 @@ static void draw_qr_face(GContext *ctx, GRect square, int board_px, int32_t scal
 
 // The chess side of a turning panel: its colour, squeezed, with the centre
 // slice of its piece (gbitmap_set_bounds crops the sub-bitmap in place).
-static void draw_chess_face(GContext *ctx, GRect square, GColor color, GBitmap *piece, int32_t scale) {
+typedef enum {
+    SQUARE_LIGHT = 0,
+    SQUARE_DARK,
+    SQUARE_LAST_MOVE,
+    SQUARE_CHECK
+} SquareKind;
+
+static SquareKind square_kind(bool light, bool highlighted, bool check) {
+    return check ? SQUARE_CHECK : highlighted ? SQUARE_LAST_MOVE : light ? SQUARE_LIGHT : SQUARE_DARK;
+}
+
+#if defined(PBL_BW)
+// 8x8 1-bit tiles that graphics_draw_bitmap_in_rect repeats across a
+// square: a 50% checker for dark squares and a sparse 25% dot grid for the
+// last move's squares, so that stands apart from both light and dark.
+// Square sizes are even, so the patterns line up from square to square.
+static GBitmap *s_pattern_dark;
+static GBitmap *s_pattern_last_move;
+
+static GBitmap *create_pattern(bool (*black_at)(int x, int y)) {
+    GBitmap *bmp = gbitmap_create_blank(GSize(8, 8), GBitmapFormat1Bit);
+    if (!bmp) return NULL;
+    uint8_t *data = gbitmap_get_data(bmp);
+    int stride = gbitmap_get_bytes_per_row(bmp);
+    for (int y = 0; y < 8; y++) {
+        for (int x = 0; x < 8; x++) {
+            // 1-bit rows are LSB-first; a set bit is white.
+            if (!black_at(x, y)) data[y * stride + x / 8] |= (1 << (x % 8));
+        }
+    }
+    return bmp;
+}
+
+static bool checker_black(int x, int y) { return ((x + y) & 1) == 0; }
+static bool dots_black(int x, int y) { return (x & 1) == 0 && (y & 1) == 0; }
+
+static void create_board_patterns(void) {
+    s_pattern_dark = create_pattern(checker_black);
+    s_pattern_last_move = create_pattern(dots_black);
+}
+
+static void destroy_board_patterns(void) {
+    gbitmap_destroy(s_pattern_dark);
+    gbitmap_destroy(s_pattern_last_move);
+    s_pattern_dark = s_pattern_last_move = NULL;
+}
+#endif
+
+// One board square's background. theme is ignored in black & white, where
+// the kinds are patterns instead (a check is solid black - the king's
+// white halo keeps it visible).
+static void fill_board_square(GContext *ctx, GRect rect, SquareKind kind, const BoardTheme *theme) {
+#if defined(PBL_COLOR)
+    GColor color = (kind == SQUARE_CHECK) ? GColorRed
+                 : (kind == SQUARE_LAST_MOVE) ? LAST_MOVE_HIGHLIGHT_COLOR
+                 : (kind == SQUARE_LIGHT) ? theme->light_color : theme->dark_color;
+    graphics_context_set_fill_color(ctx, color);
+    graphics_fill_rect(ctx, rect, 0, GCornerNone);
+#else
+    graphics_context_set_fill_color(ctx, (kind == SQUARE_CHECK) ? GColorBlack : GColorWhite);
+    graphics_fill_rect(ctx, rect, 0, GCornerNone);
+    GBitmap *pattern = (kind == SQUARE_DARK) ? s_pattern_dark
+                     : (kind == SQUARE_LAST_MOVE) ? s_pattern_last_move : NULL;
+    if (pattern && rect.size.w > 0) {
+        graphics_context_set_compositing_mode(ctx, GCompOpAssign);
+        graphics_draw_bitmap_in_rect(ctx, pattern, rect);
+        graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    }
+#endif
+}
+
+static void draw_chess_face(GContext *ctx, GRect square, SquareKind kind, GBitmap *piece, int32_t scale) {
     int cx = square.origin.x + square.size.w / 2;
     int panel_w = square.size.w * scale / TRIG_MAX_RATIO;
-    graphics_context_set_fill_color(ctx, color);
-    graphics_fill_rect(ctx, GRect(cx - panel_w / 2, square.origin.y, panel_w, square.size.h), 0, GCornerNone);
+    fill_board_square(ctx, GRect(cx - panel_w / 2, square.origin.y, panel_w, square.size.h), kind,
+        &s_themes[s_current_theme_index]);
     if (!piece) return;
 
     GRect full = gbitmap_get_bounds(piece);
@@ -1274,11 +1428,9 @@ static void board_layer_update_proc(Layer *layer, GContext *ctx) {
                 } else {
                     bool light_square = ((rank + file) % 2 == 0);
                     bool is_highlighted = show_highlight && (idx == hl_from || idx == hl_to);
-                    GColor color = (idx == active_check_square) ? GColorRed :
-                        (is_highlighted ? LAST_MOVE_HIGHLIGHT_COLOR
-                                        : (light_square ? current_theme.light_color : current_theme.dark_color));
+                    SquareKind kind = square_kind(light_square, is_highlighted, idx == active_check_square);
                     int pidx = piece_char_to_index(active_board[idx]);
-                    draw_chess_face(ctx, square, color, (pidx >= 0) ? pieces[pidx] : NULL, scale);
+                    draw_chess_face(ctx, square, kind, (pidx >= 0) ? pieces[pidx] : NULL, scale);
                 }
             }
         }
@@ -1292,12 +1444,8 @@ static void board_layer_update_proc(Layer *layer, GContext *ctx) {
             bool is_highlighted = show_highlight && (idx == hl_from || idx == hl_to);
             bool is_check = (idx == active_check_square);
 
-            GColor fill_color = is_check ? GColorRed :
-                (is_highlighted ? LAST_MOVE_HIGHLIGHT_COLOR
-                                : (light_square ? current_theme.light_color : current_theme.dark_color));
-
-            graphics_context_set_fill_color(ctx, fill_color);
-            graphics_fill_rect(ctx, GRect(file * sq_size, rank * sq_size, sq_size, sq_size), 0, GCornerNone);
+            fill_board_square(ctx, GRect(file * sq_size, rank * sq_size, sq_size, sq_size),
+                square_kind(light_square, is_highlighted, is_check), &current_theme);
         }
     }
 
@@ -1589,10 +1737,10 @@ static void score_badge_update_proc(Layer *layer, GContext *ctx) {
     if (text[0] == '\0') return;
 
     GRect bounds = layer_get_bounds(layer);
-    graphics_context_set_fill_color(ctx, SCORE_BADGE_COLOR);
+    graphics_context_set_fill_color(ctx, UI_COLOR(SCORE_BADGE_COLOR, theme_fg_color()));
     graphics_fill_rect(ctx, bounds, 2, GCornersAll);
 
-    graphics_context_set_text_color(ctx, GColorBlack);
+    graphics_context_set_text_color(ctx, UI_COLOR(GColorBlack, theme_bg_color()));
     // GOTHIC_14_BOLD carries a few pixels of built-in leading above the
     // glyphs' actual ink, so a text box whose center matches the badge's
     // center still renders with visibly more green above the digits than
@@ -1788,7 +1936,7 @@ static void accel_tap_handler(AccelAxisType axis, int32_t direction) {
 static void set_wrist_flick_enabled(bool enabled) {
     if (enabled == s_wrist_flick_enabled) return;
     s_wrist_flick_enabled = enabled;
-    persist_write_bool(PERSIST_KEY_WRIST_FLICK, s_wrist_flick_enabled);
+    schedule_settings_save();
     if (enabled) {
         accel_tap_service_subscribe(accel_tap_handler);
     } else {
@@ -1895,8 +2043,10 @@ static void apply_ui_theme(void) {
     for (unsigned i = 0; i < ARRAY_LENGTH(text_layers); i++) {
         if (text_layers[i]) text_layer_set_text_color(text_layers[i], fg);
     }
-    if (s_white_clock_layer) text_layer_set_text_color(s_white_clock_layer, s_white_flagged ? GColorRed : fg);
-    if (s_black_clock_layer) text_layer_set_text_color(s_black_clock_layer, s_black_flagged ? GColorRed : fg);
+    if (s_white_clock_layer) text_layer_set_text_color(s_white_clock_layer, s_white_flagged ? FLAGGED_COLOR : fg);
+    if (s_black_clock_layer) text_layer_set_text_color(s_black_clock_layer, s_black_flagged ? FLAGGED_COLOR : fg);
+    if (s_black_title_layer) text_layer_set_text_color(s_black_title_layer, TITLE_COLOR);
+    if (s_white_title_layer) text_layer_set_text_color(s_white_title_layer, TITLE_COLOR);
     if (s_status_layer) layer_mark_dirty(s_status_layer);
 
     MenuLayer *menu_layers[] = { s_root_menu_layer, s_menu_layer, s_broadcast_menu_layer,
@@ -1929,12 +2079,19 @@ static void result_chip_update_proc(Layer *layer, GContext *ctx) {
     bool won = (s_result_winner == me);
 
     GRect bounds = layer_get_bounds(layer);
+#if defined(PBL_COLOR)
     graphics_context_set_fill_color(ctx, draw ? GColorDarkGray : won ? GColorIslamicGreen : GColorDarkCandyAppleRed);
+    GColor glyph = GColorWhite;
+#else
+    // The glyph alone tells win (crown) from loss/draw in black & white.
+    graphics_context_set_fill_color(ctx, theme_fg_color());
+    GColor glyph = theme_bg_color();
+#endif
     graphics_fill_rect(ctx, bounds, 3, GCornersAll);
 
-    graphics_context_set_fill_color(ctx, GColorWhite);
-    graphics_context_set_stroke_color(ctx, GColorWhite);
-    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_context_set_fill_color(ctx, glyph);
+    graphics_context_set_stroke_color(ctx, glyph);
+    graphics_context_set_text_color(ctx, glyph);
     graphics_context_set_stroke_width(ctx, 1);
 
     if (draw) {
@@ -2017,7 +2174,10 @@ static void eval_bar_update_proc(Layer *layer, GContext *ctx) {
         text = s_move_history[s_review_index].eval_text;
     }
 
-    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    // Black & white has no gray: the frame is the text color, and the
+    // centre mark and label are drawn in whatever contrasts with them.
+    GColor frame = UI_COLOR(GColorDarkGray, theme_fg_color());
+    graphics_context_set_fill_color(ctx, frame);
     graphics_fill_rect(ctx, bounds, 0, GCornerNone);
     GRect inner = grect_inset(bounds, GEdgeInsets(1));
     graphics_context_set_fill_color(ctx, (value >= 0) ? GColorBlack : theme_bg_color());
@@ -2034,7 +2194,19 @@ static void eval_bar_update_proc(Layer *layer, GContext *ctx) {
 
     // Center (0.0) mark.
     int mid_y = inner.origin.y + inner.size.h / 2;
+#if defined(PBL_COLOR)
     graphics_context_set_fill_color(ctx, GColorDarkGray);
+#else
+    bool mid_on_white = false;
+    if (value >= 0) {
+        int white_h = (inner.size.h * value + 500) / 1000;
+        int white_y = s_board_flipped ? inner.origin.y : inner.origin.y + inner.size.h - white_h;
+        mid_on_white = (mid_y >= white_y && mid_y < white_y + white_h);
+    } else {
+        mid_on_white = gcolor_equal(theme_bg_color(), GColorWhite);
+    }
+    graphics_context_set_fill_color(ctx, mid_on_white ? GColorBlack : GColorWhite);
+#endif
     graphics_fill_rect(ctx, GRect(inner.origin.x, mid_y, inner.size.w, 1), 0, GCornerNone);
 
     if (text[0] == '\0' || (value < 0 && !s_eval_busy)) return;
@@ -2054,9 +2226,9 @@ static void eval_bar_update_proc(Layer *layer, GContext *ctx) {
     int label_w = text_w + 4;
     if (label_w > column.size.w) label_w = column.size.w;
     GRect label = GRect((column.size.w - label_w) / 2, mid_y - EVAL_LABEL_HEIGHT / 2, label_w, EVAL_LABEL_HEIGHT);
-    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    graphics_context_set_fill_color(ctx, frame);
     graphics_fill_rect(ctx, label, 3, GCornersAll);
-    graphics_context_set_text_color(ctx, GColorWhite);
+    graphics_context_set_text_color(ctx, UI_COLOR(GColorWhite, theme_bg_color()));
     // GOTHIC_14_BOLD's glyphs sit low in their box - nudge up to center.
     graphics_draw_text(ctx, text, font, GRect(label.origin.x - 2, label.origin.y - 3, label.size.w + 4, label.size.h + 3),
         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
@@ -2095,7 +2267,7 @@ static void eval_lines_update_proc(Layer *layer, GContext *ctx) {
         depth = 0; // not kept per move
     }
 
-    GColor dim = s_dark_mode ? GColorLightGray : GColorDarkGray;
+    GColor dim = UI_COLOR(s_dark_mode ? GColorLightGray : GColorDarkGray, theme_fg_color());
     if (lines[0] == '\0') {
         if (s_eval_busy && !reviewing) {
             graphics_context_set_text_color(ctx, dim);
@@ -2109,7 +2281,10 @@ static void eval_lines_update_proc(Layer *layer, GContext *ctx) {
 
     int y = 0;
     char *cursor = buf;
-    for (int i = 0; i < EVAL_LINES_MAX && cursor && *cursor; i++) {
+    // Stop at the last line that fits above the depth - the Duo's 96px
+    // column only has room for two.
+    int bottom = bounds.size.h - (depth > 0 ? 15 : 0);
+    for (int i = 0; i < EVAL_LINES_MAX && cursor && *cursor && y + 30 <= bottom; i++) {
         char *next = strchr(cursor, '|');
         if (next) *next++ = '\0';
         char *space = strrchr(cursor, ' ');
@@ -2117,7 +2292,7 @@ static void eval_lines_update_proc(Layer *layer, GContext *ctx) {
         if (space) { *space = '\0'; score = space + 1; }
 
         graphics_context_set_text_color(ctx, (i == 0 && s_best_move_mode != BEST_MOVE_OFF)
-            ? (s_dark_mode ? GColorPictonBlue : BEST_MOVE_COLOR) : theme_fg_color());
+            ? UI_COLOR(s_dark_mode ? GColorPictonBlue : BEST_MOVE_COLOR, theme_fg_color()) : theme_fg_color());
         y += draw_fitted_text(ctx, cursor, y, bounds.size.w, true);
         graphics_context_set_text_color(ctx, dim);
         y += draw_fitted_text(ctx, score, y, bounds.size.w, false) + 6;
@@ -2204,14 +2379,14 @@ static void send_settings_to_phone(void) {
 
 static void set_dark_mode(bool dark) {
     s_dark_mode = dark;
-    persist_write_bool(PERSIST_KEY_DARK_MODE, s_dark_mode);
+    schedule_settings_save();
     apply_ui_theme();
 }
 
 static void set_board_theme(int index) {
     if (index < 0 || index >= (int)NUM_THEMES) index = 0;
     s_current_theme_index = index;
-    persist_write_int(PERSIST_KEY_THEME, s_current_theme_index);
+    schedule_settings_save();
     if (s_board_layer) layer_mark_dirty(s_board_layer);
 }
 
@@ -2219,7 +2394,7 @@ static void set_board_size(BoardSize size) {
     if (size != BOARD_SIZE_BIG && size != BOARD_SIZE_BIGGEST) size = BOARD_SIZE_BIG;
     if (size != s_current_board_size) {
         s_current_board_size = size;
-        persist_write_int(PERSIST_KEY_SIZE, s_current_board_size);
+        schedule_settings_save();
         load_piece_bitmaps_for_current_size();
     }
     update_board_layout();
@@ -2242,7 +2417,7 @@ static void apply_backlight(void) {
 static void set_backlight_level(int level) {
     if (level < 0 || level >= NUM_BACKLIGHT_LEVELS) level = BACKLIGHT_OFF;
     s_backlight_level = (BacklightLevel)level;
-    persist_write_int(PERSIST_KEY_BACKLIGHT_LEVEL, s_backlight_level);
+    schedule_settings_save();
     apply_backlight();
 }
 
@@ -2253,7 +2428,7 @@ static void app_focus_handler(bool in_focus) {
 static void set_best_move_mode(int mode) {
     if (mode < 0 || mode >= NUM_BEST_MOVE_MODES) mode = BEST_MOVE_ON;
     s_best_move_mode = (BestMoveMode)mode;
-    persist_write_int(PERSIST_KEY_BEST_MOVE_MODE, s_best_move_mode);
+    schedule_settings_save();
     if (s_board_layer) layer_mark_dirty(s_board_layer);
     if (s_eval_lines_layer) layer_mark_dirty(s_eval_lines_layer);
 }
@@ -2261,21 +2436,21 @@ static void set_best_move_mode(int mode) {
 static void set_eval_flags(int flags) {
     if (flags < 0 || flags > EVAL_FLAG_ALL) flags = DEFAULT_EVAL_FLAGS;
     s_eval_flags = flags;
-    persist_write_int(PERSIST_KEY_EVAL_FLAGS, s_eval_flags);
+    schedule_settings_save();
     refresh_everything_view_chrome();
 }
 
 static void set_eval_engine(int engine) {
     if (engine < 0 || engine >= NUM_EVAL_ENGINES) engine = EVAL_ENGINE_PHONE;
     s_eval_engine = (EvalEngine)engine;
-    persist_write_int(PERSIST_KEY_EVAL_ENGINE, s_eval_engine);
+    schedule_settings_save();
 }
 
 static void set_piece_set(int index) {
     if (index < 0 || index >= NUM_PIECE_SETS) index = 0;
     if (index == s_current_piece_set && s_piece_sheet) return;
     s_current_piece_set = index;
-    persist_write_int(PERSIST_KEY_PIECE_SET, s_current_piece_set);
+    schedule_settings_save();
     load_piece_bitmaps_for_current_size();
     if (s_board_layer) layer_mark_dirty(s_board_layer);
 }
@@ -2460,11 +2635,11 @@ static void in_recv_handler(DictionaryIterator *iter, void *context) {
 
     if (wflag_tuple && !s_review_mode) {
         s_white_flagged = (wflag_tuple->value->int32 != 0);
-        text_layer_set_text_color(s_white_clock_layer, s_white_flagged ? GColorRed : theme_fg_color());
+        text_layer_set_text_color(s_white_clock_layer, s_white_flagged ? FLAGGED_COLOR : theme_fg_color());
     }
     if (bflag_tuple && !s_review_mode) {
         s_black_flagged = (bflag_tuple->value->int32 != 0);
-        text_layer_set_text_color(s_black_clock_layer, s_black_flagged ? GColorRed : theme_fg_color());
+        text_layer_set_text_color(s_black_clock_layer, s_black_flagged ? FLAGGED_COLOR : theme_fg_color());
     }
 
     Tuple *dark_mode_tuple = dict_find(iter, MESSAGE_KEY_DarkMode);
@@ -2801,8 +2976,7 @@ static void picker_draw_preview(GContext *ctx, int width, int y, int row) {
     graphics_context_set_compositing_mode(ctx, GCompOpSet);
     for (int i = 0; i < PICKER_PREVIEW_COUNT; i++) {
         GRect square = GRect(x0 + i * sq, y, sq, sq);
-        graphics_context_set_fill_color(ctx, (i % 2 == 0) ? theme.light_color : theme.dark_color);
-        graphics_fill_rect(ctx, square, 0, GCornerNone);
+        fill_board_square(ctx, square, (i % 2 == 0) ? SQUARE_LIGHT : SQUARE_DARK, &theme);
 
         GBitmap *piece = pieces[s_preview_piece_indices[i]];
         if (!piece) continue;
@@ -2929,26 +3103,37 @@ typedef enum {
 } EvalSettingsRow;
 
 // "Off", or which games it's on for, e.g. "Broadcasts, Streamers".
+// Appends src to the string in buf (len bytes in all), cutting it short
+// rather than overflowing. Menu rows build their subtitles with this
+// instead of snprintf: a menu cell is drawn deep in the system's call
+// stack, and newlib's snprintf needs enough stack on top of that to
+// overflow the Pebble 2 Duo's (the app faulted opening Settings there).
+static void append_str(char *buf, size_t len, const char *src) {
+    size_t used = strlen(buf);
+    if (used + 1 >= len) return;
+    strncat(buf, src, len - used - 1);
+}
+
 static void eval_bar_summary(char *buf, size_t len) {
+    buf[0] = '\0';
     if (!(s_eval_flags & EVAL_FLAG_ON)) {
-        snprintf(buf, len, "Off");
+        append_str(buf, len, "Off");
         return;
     }
     int kinds = s_eval_flags & (EVAL_FLAG_TV | EVAL_FLAG_BROADCASTS | EVAL_FLAG_STREAMERS);
     if (kinds == (EVAL_FLAG_TV | EVAL_FLAG_BROADCASTS | EVAL_FLAG_STREAMERS)) {
-        snprintf(buf, len, "All games");
+        append_str(buf, len, "All games");
         return;
     }
     if (kinds == 0) {
-        snprintf(buf, len, "No games selected");
+        append_str(buf, len, "No games selected");
         return;
     }
-    snprintf(buf, len, "%s%s%s%s%s",
-        (kinds & EVAL_FLAG_TV) ? "TV" : "",
-        ((kinds & EVAL_FLAG_TV) && (kinds & ~EVAL_FLAG_TV)) ? ", " : "",
-        (kinds & EVAL_FLAG_BROADCASTS) ? "Broadcasts" : "",
-        ((kinds & EVAL_FLAG_BROADCASTS) && (kinds & EVAL_FLAG_STREAMERS)) ? ", " : "",
-        (kinds & EVAL_FLAG_STREAMERS) ? "Streamers" : "");
+    if (kinds & EVAL_FLAG_TV) append_str(buf, len, "TV");
+    if ((kinds & EVAL_FLAG_TV) && (kinds & ~EVAL_FLAG_TV)) append_str(buf, len, ", ");
+    if (kinds & EVAL_FLAG_BROADCASTS) append_str(buf, len, "Broadcasts");
+    if ((kinds & EVAL_FLAG_BROADCASTS) && (kinds & EVAL_FLAG_STREAMERS)) append_str(buf, len, ", ");
+    if (kinds & EVAL_FLAG_STREAMERS) append_str(buf, len, "Streamers");
 }
 
 static int eval_row_flag(EvalSettingsRow row) {
@@ -3018,9 +3203,13 @@ static void eval_settings_window_unload(Window *window) {
 typedef enum {
     APPEARANCE_ROW_THEME = 0,
     APPEARANCE_ROW_PIECE_SET,
+#if defined(PBL_COLOR)
+    // Board themes are colors - nothing to pick between in black & white.
     APPEARANCE_ROW_BOARD_THEME,
-#if defined(PBL_RECT)
-    // No board size choice on round screens - see "Round (gabbro) layout".
+#endif
+#if defined(PBL_RECT) && !defined(DUO)
+    // No board size choice on round screens - see "Round (gabbro) layout" -
+    // or on the Duo, whose one board already fills the width.
     APPEARANCE_ROW_BOARD_SIZE,
 #endif
     NUM_APPEARANCE_ROWS
@@ -3042,11 +3231,13 @@ static void appearance_draw_row_callback(GContext *ctx, const Layer *cell_layer,
             label = "Piece Set";
             value = s_piece_set_names[s_current_piece_set];
             break;
+#if defined(PBL_COLOR)
         case APPEARANCE_ROW_BOARD_THEME:
             label = "Board Theme";
             value = s_themes[s_current_theme_index].name;
             break;
-#if defined(PBL_RECT)
+#endif
+#if defined(PBL_RECT) && !defined(DUO)
         case APPEARANCE_ROW_BOARD_SIZE:
             label = "Board Size";
             value = (s_current_board_size == BOARD_SIZE_BIGGEST) ? "Biggest (Edge to Edge)" : "Big";
@@ -3067,10 +3258,12 @@ static void appearance_select_callback(MenuLayer *menu_layer, MenuIndex *cell_in
         case APPEARANCE_ROW_PIECE_SET:
             open_picker(PICKER_PIECE_SET);
             return;
+#if defined(PBL_COLOR)
         case APPEARANCE_ROW_BOARD_THEME:
             open_picker(PICKER_BOARD_THEME);
             return;
-#if defined(PBL_RECT)
+#endif
+#if defined(PBL_RECT) && !defined(DUO)
         case APPEARANCE_ROW_BOARD_SIZE:
             set_board_size((s_current_board_size == BOARD_SIZE_BIGGEST) ? BOARD_SIZE_BIG : BOARD_SIZE_BIGGEST);
             break;
@@ -3118,7 +3311,7 @@ static uint16_t settings_menu_num_rows_callback(MenuLayer *menu_layer, uint16_t 
 static void settings_menu_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index, void *data) {
     const char *label = "";
     const char *value = "";
-    char summary[40];
+    static char summary[40];   // static: menu rows draw deep in the stack
     switch ((SettingsRow)cell_index->row) {
         case SETTINGS_ROW_BACKLIGHT:
             label = "Backlight";
@@ -3126,8 +3319,9 @@ static void settings_menu_draw_row_callback(GContext *ctx, const Layer *cell_lay
             break;
         case SETTINGS_ROW_APPEARANCE:
             label = "Appearance";
-            snprintf(summary, sizeof(summary), "%s, %s", s_dark_mode ? "Dark" : "Light",
-                s_piece_set_names[s_current_piece_set]);
+            summary[0] = '\0';
+            append_str(summary, sizeof(summary), s_dark_mode ? "Dark, " : "Light, ");
+            append_str(summary, sizeof(summary), s_piece_set_names[s_current_piece_set]);
             value = summary;
             break;
         case SETTINGS_ROW_EVAL_BAR:
@@ -3947,6 +4141,7 @@ static void down_long_press_timer_callback(void *data) {
     reset_inactivity_timer();
     hold_feedback_vibe();
     window_stack_push(s_settings_window, true);
+
 }
 
 // Holding UP (outside review mode) jumps to the root chooser (Lichess TV /
@@ -4263,8 +4458,14 @@ static void main_window_unload(Window *window) {
     s_white_info_layer = NULL;
 }
 
-static void init(void) {
+// noinline (and deinit's): inlined into main, their locals would sit under
+// the event loop for the app's whole life - ~180 bytes the Pebble 2 Duo's
+// 2KB app stack can't spare (drawing a menu row's text goes ~1.8KB deep).
+static void __attribute__((noinline)) init(void) {
     s_move_history = malloc(sizeof(MoveHistoryEntry) * MAX_MOVE_HISTORY_PAUSE_CAP);
+#if defined(PBL_BW)
+    create_board_patterns();
+#endif
     if (persist_exists(PERSIST_KEY_THEME)) {
         s_current_theme_index = persist_read_int(PERSIST_KEY_THEME);
         if (s_current_theme_index < 0 || s_current_theme_index >= (int)NUM_THEMES) {
@@ -4396,7 +4597,17 @@ static void init(void) {
 
     app_message_register_inbox_received(in_recv_handler);
     app_message_register_inbox_dropped(in_dropped_handler);
-    app_message_open(app_message_inbox_size_maximum(), app_message_outbox_size_maximum());
+#if defined(DUO)
+    // The maximum (~8KB each way) doesn't fit in the Duo's heap, and the
+    // phone's messages are a few hundred bytes - every string is cut to
+    // the watch's limits first (sendToWatch in index.js).
+    AppMessageResult open_result = app_message_open(2048, 512);
+#else
+    AppMessageResult open_result = app_message_open(app_message_inbox_size_maximum(), app_message_outbox_size_maximum());
+#endif
+    if (open_result != APP_MSG_OK) {
+        APP_LOG(APP_LOG_LEVEL_ERROR, "app_message_open failed: %d (heap free %d)", (int)open_result, (int)heap_bytes_free());
+    }
 
     reset_stale_timer();
     set_wrist_flick_enabled(wrist_flick_enabled);
@@ -4408,17 +4619,34 @@ static void init(void) {
     apply_backlight();
 }
 
-static void deinit(void) {
+static void save_settings(void) {
+    persist_int_if_changed(PERSIST_KEY_THEME, s_current_theme_index);
+    persist_int_if_changed(PERSIST_KEY_SIZE, s_current_board_size);
+    persist_bool_if_changed(PERSIST_KEY_WRIST_FLICK, s_wrist_flick_enabled);
+    persist_int_if_changed(PERSIST_KEY_INACTIVITY_TIMEOUT, (int)s_inactivity_timeout_min);
+    persist_int_if_changed(PERSIST_KEY_ROOT_CHOICE, (int)s_root_choice);
+    persist_bool_if_changed(PERSIST_KEY_DARK_MODE, s_dark_mode);
+    persist_int_if_changed(PERSIST_KEY_PIECE_SET, s_current_piece_set);
+    persist_int_if_changed(PERSIST_KEY_EVAL_FLAGS, s_eval_flags);
+    persist_int_if_changed(PERSIST_KEY_EVAL_ENGINE, s_eval_engine);
+    persist_int_if_changed(PERSIST_KEY_BEST_MOVE_MODE, s_best_move_mode);
+    persist_int_if_changed(PERSIST_KEY_BACKLIGHT_LEVEL, s_backlight_level);
+}
+
+static void __attribute__((noinline)) deinit(void) {
     app_focus_service_unsubscribe();
+#if defined(PBL_BW)
+    destroy_board_patterns();
+#endif
     if (s_backlight_level != BACKLIGHT_OFF) {
         light_enable(false);
         light_set_system_color();
     }
-    persist_write_int(PERSIST_KEY_THEME, s_current_theme_index);
-    persist_write_int(PERSIST_KEY_SIZE, s_current_board_size);
-    persist_write_bool(PERSIST_KEY_WRIST_FLICK, s_wrist_flick_enabled);
-    persist_write_int(PERSIST_KEY_INACTIVITY_TIMEOUT, (int)s_inactivity_timeout_min);
-    persist_write_int(PERSIST_KEY_ROOT_CHOICE, (int)s_root_choice);
+    if (s_settings_save_timer) {
+        app_timer_cancel(s_settings_save_timer);
+        s_settings_save_timer = NULL;
+    }
+    save_settings();
 
     if (s_wrist_flick_enabled) {
         accel_tap_service_unsubscribe();

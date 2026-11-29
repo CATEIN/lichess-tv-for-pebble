@@ -15,9 +15,218 @@
     "capabilities": [
       "configurable"
     ],
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "lichess.org"
+          ]
+        },
+        "reason": "Streams Lichess TV games, broadcasts and streamers, and reads cloud evaluations.",
+        "required": true
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "stockfish.online"
+          ]
+        },
+        "reason": "Optional hosted engine for the evaluation bar (Settings > Engine).",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "chess-api.com"
+          ]
+        },
+        "reason": "Optional hosted engine for the evaluation bar (Settings > Engine).",
+        "required": false
+      }
+    ],
+    "plugin": {
+      "description": "Live Lichess TV for watchfaces, tiles and the assistant: the game on your chosen TV channel (players, ratings, last move, position, result), who's featured on every channel, live Lichess streamers and running top broadcasts. It can also set which channel the Lichess TV app opens on.",
+      "script": "src/plugin/index.js",
+      "sources": [
+        {
+          "category": "lichess",
+          "items": [
+            "tv"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "channel": [
+              "shortText"
+            ],
+            "players": [
+              "shortText"
+            ],
+            "white": [
+              "shortText"
+            ],
+            "black": [
+              "shortText"
+            ],
+            "white_rating": [
+              "numericValue",
+              "shortText"
+            ],
+            "black_rating": [
+              "numericValue",
+              "shortText"
+            ],
+            "status": [
+              "shortText"
+            ],
+            "live": [
+              "boolean"
+            ],
+            "last_move": [
+              "shortText"
+            ],
+            "moves": [
+              "numericValue",
+              "shortText"
+            ],
+            "speed": [
+              "shortText"
+            ],
+            "opening": [
+              "longText"
+            ],
+            "fen": [
+              "longText"
+            ],
+            "started": [
+              "timestamp"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "suggestedRefreshIntervalSec": 60
+        },
+        {
+          "category": "lichess",
+          "items": [
+            "channels"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "player": [
+              "shortText"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 300
+        },
+        {
+          "category": "lichess",
+          "items": [
+            "streamers"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "live": [
+              "boolean"
+            ],
+            "stream_title": [
+              "longText"
+            ],
+            "service": [
+              "shortText"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 300
+        },
+        {
+          "category": "lichess",
+          "items": [
+            "broadcasts"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "round": [
+              "shortText"
+            ],
+            "live": [
+              "boolean"
+            ],
+            "starts": [
+              "timestamp"
+            ],
+            "players": [
+              "longText"
+            ],
+            "url": [
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 900
+        }
+      ],
+      "actions": [
+        {
+          "name": "set_channel",
+          "description": "Choose which Lichess TV channel the Lichess TV watchapp opens on (takes effect the next time it starts).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "best",
+                  "bullet",
+                  "blitz",
+                  "rapid",
+                  "classical",
+                  "chess960",
+                  "crazyhouse",
+                  "antichess",
+                  "atomic",
+                  "horde",
+                  "racingKings",
+                  "threeCheck",
+                  "ultraBullet",
+                  "bot",
+                  "computer"
+                ],
+                "description": "Lichess TV channel; 'best' is Top Rated."
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          },
+          "targets": [
+            "lichess/tv"
+          ]
+        }
+      ]
+    },
     "targetPlatforms": [
       "emery",
-      "gabbro"
+      "gabbro",
+      "flint"
     ],
     "watchapp": {
       "watchface": false
@@ -132,6 +341,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_CBURNETT_DUO",
+          "file": "images/pieces/duo/cburnett.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CBURNETT_DUO_SMALL",
+          "file": "images/pieces/duo_small/cburnett.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_ALPHA_BIG",
           "file": "images/pieces/big/alpha.png",
           "targetPlatforms": [
@@ -168,6 +393,22 @@
           "file": "images/pieces/round_small/alpha.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ALPHA_DUO",
+          "file": "images/pieces/duo/alpha.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ALPHA_DUO_SMALL",
+          "file": "images/pieces/duo_small/alpha.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -212,6 +453,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_ANARCANDY_DUO",
+          "file": "images/pieces/duo/anarcandy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ANARCANDY_DUO_SMALL",
+          "file": "images/pieces/duo_small/anarcandy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_CALIENTE_BIG",
           "file": "images/pieces/big/caliente.png",
           "targetPlatforms": [
@@ -248,6 +505,22 @@
           "file": "images/pieces/round_small/caliente.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CALIENTE_DUO",
+          "file": "images/pieces/duo/caliente.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CALIENTE_DUO_SMALL",
+          "file": "images/pieces/duo_small/caliente.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -292,6 +565,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_CALIFORNIA_DUO",
+          "file": "images/pieces/duo/california.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CALIFORNIA_DUO_SMALL",
+          "file": "images/pieces/duo_small/california.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_CARDINAL_BIG",
           "file": "images/pieces/big/cardinal.png",
           "targetPlatforms": [
@@ -328,6 +617,22 @@
           "file": "images/pieces/round_small/cardinal.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_DUO",
+          "file": "images/pieces/duo/cardinal.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CARDINAL_DUO_SMALL",
+          "file": "images/pieces/duo_small/cardinal.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -372,6 +677,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_CELTIC_DUO",
+          "file": "images/pieces/duo/celtic.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CELTIC_DUO_SMALL",
+          "file": "images/pieces/duo_small/celtic.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_CHESS7_BIG",
           "file": "images/pieces/big/chess7.png",
           "targetPlatforms": [
@@ -408,6 +729,22 @@
           "file": "images/pieces/round_small/chess7.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_DUO",
+          "file": "images/pieces/duo/chess7.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESS7_DUO_SMALL",
+          "file": "images/pieces/duo_small/chess7.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -452,6 +789,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_CHESSNUT_DUO",
+          "file": "images/pieces/duo/chessnut.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_CHESSNUT_DUO_SMALL",
+          "file": "images/pieces/duo_small/chessnut.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_COMPANION_BIG",
           "file": "images/pieces/big/companion.png",
           "targetPlatforms": [
@@ -488,6 +841,22 @@
           "file": "images/pieces/round_small/companion.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_DUO",
+          "file": "images/pieces/duo/companion.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COMPANION_DUO_SMALL",
+          "file": "images/pieces/duo_small/companion.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -532,6 +901,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_COOKE_DUO",
+          "file": "images/pieces/duo/cooke.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_COOKE_DUO_SMALL",
+          "file": "images/pieces/duo_small/cooke.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_DISGUISED_BIG",
           "file": "images/pieces/big/disguised.png",
           "targetPlatforms": [
@@ -568,6 +953,22 @@
           "file": "images/pieces/round_small/disguised.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_DUO",
+          "file": "images/pieces/duo/disguised.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DISGUISED_DUO_SMALL",
+          "file": "images/pieces/duo_small/disguised.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -612,6 +1013,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_DUBROVNY_DUO",
+          "file": "images/pieces/duo/dubrovny.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_DUBROVNY_DUO_SMALL",
+          "file": "images/pieces/duo_small/dubrovny.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_FANTASY_BIG",
           "file": "images/pieces/big/fantasy.png",
           "targetPlatforms": [
@@ -648,6 +1065,22 @@
           "file": "images/pieces/round_small/fantasy.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_DUO",
+          "file": "images/pieces/duo/fantasy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FANTASY_DUO_SMALL",
+          "file": "images/pieces/duo_small/fantasy.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -692,6 +1125,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_FIRI_DUO",
+          "file": "images/pieces/duo/firi.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FIRI_DUO_SMALL",
+          "file": "images/pieces/duo_small/firi.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_FRESCA_BIG",
           "file": "images/pieces/big/fresca.png",
           "targetPlatforms": [
@@ -728,6 +1177,22 @@
           "file": "images/pieces/round_small/fresca.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_DUO",
+          "file": "images/pieces/duo/fresca.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_FRESCA_DUO_SMALL",
+          "file": "images/pieces/duo_small/fresca.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -772,6 +1237,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_GIOCO_DUO",
+          "file": "images/pieces/duo/gioco.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GIOCO_DUO_SMALL",
+          "file": "images/pieces/duo_small/gioco.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_GOVERNOR_BIG",
           "file": "images/pieces/big/governor.png",
           "targetPlatforms": [
@@ -808,6 +1289,22 @@
           "file": "images/pieces/round_small/governor.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_DUO",
+          "file": "images/pieces/duo/governor.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_GOVERNOR_DUO_SMALL",
+          "file": "images/pieces/duo_small/governor.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -852,6 +1349,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_HORSEY_DUO",
+          "file": "images/pieces/duo/horsey.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_HORSEY_DUO_SMALL",
+          "file": "images/pieces/duo_small/horsey.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_ICPIECES_BIG",
           "file": "images/pieces/big/icpieces.png",
           "targetPlatforms": [
@@ -888,6 +1401,22 @@
           "file": "images/pieces/round_small/icpieces.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_DUO",
+          "file": "images/pieces/duo/icpieces.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_ICPIECES_DUO_SMALL",
+          "file": "images/pieces/duo_small/icpieces.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -932,6 +1461,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_DUO",
+          "file": "images/pieces/duo/kiwen-suwi.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KIWEN_SUWI_DUO_SMALL",
+          "file": "images/pieces/duo_small/kiwen-suwi.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_KOSAL_BIG",
           "file": "images/pieces/big/kosal.png",
           "targetPlatforms": [
@@ -968,6 +1513,22 @@
           "file": "images/pieces/round_small/kosal.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_DUO",
+          "file": "images/pieces/duo/kosal.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_KOSAL_DUO_SMALL",
+          "file": "images/pieces/duo_small/kosal.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1012,6 +1573,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_LEIPZIG_DUO",
+          "file": "images/pieces/duo/leipzig.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LEIPZIG_DUO_SMALL",
+          "file": "images/pieces/duo_small/leipzig.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_LETTER_BIG",
           "file": "images/pieces/big/letter.png",
           "targetPlatforms": [
@@ -1048,6 +1625,22 @@
           "file": "images/pieces/round_small/letter.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_DUO",
+          "file": "images/pieces/duo/letter.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_LETTER_DUO_SMALL",
+          "file": "images/pieces/duo_small/letter.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1092,6 +1685,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_MAESTRO_DUO",
+          "file": "images/pieces/duo/maestro.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MAESTRO_DUO_SMALL",
+          "file": "images/pieces/duo_small/maestro.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_MERIDA_BIG",
           "file": "images/pieces/big/merida.png",
           "targetPlatforms": [
@@ -1128,6 +1737,22 @@
           "file": "images/pieces/round_small/merida.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_DUO",
+          "file": "images/pieces/duo/merida.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MERIDA_DUO_SMALL",
+          "file": "images/pieces/duo_small/merida.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1172,6 +1797,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_DUO",
+          "file": "images/pieces/duo/minimal-warmth.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MINIMAL_WARMTH_DUO_SMALL",
+          "file": "images/pieces/duo_small/minimal-warmth.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_MONARCHY_BIG",
           "file": "images/pieces/big/monarchy.png",
           "targetPlatforms": [
@@ -1208,6 +1849,22 @@
           "file": "images/pieces/round_small/monarchy.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_DUO",
+          "file": "images/pieces/duo/monarchy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONARCHY_DUO_SMALL",
+          "file": "images/pieces/duo_small/monarchy.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1252,6 +1909,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_MONO_DUO",
+          "file": "images/pieces/duo/mono.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MONO_DUO_SMALL",
+          "file": "images/pieces/duo_small/mono.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_MPCHESS_BIG",
           "file": "images/pieces/big/mpchess.png",
           "targetPlatforms": [
@@ -1288,6 +1961,22 @@
           "file": "images/pieces/round_small/mpchess.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_DUO",
+          "file": "images/pieces/duo/mpchess.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_MPCHESS_DUO_SMALL",
+          "file": "images/pieces/duo_small/mpchess.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1332,6 +2021,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_PAPERCUT_DUO",
+          "file": "images/pieces/duo/papercut.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PAPERCUT_DUO_SMALL",
+          "file": "images/pieces/duo_small/papercut.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_PIROUETTI_BIG",
           "file": "images/pieces/big/pirouetti.png",
           "targetPlatforms": [
@@ -1368,6 +2073,22 @@
           "file": "images/pieces/round_small/pirouetti.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_DUO",
+          "file": "images/pieces/duo/pirouetti.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIROUETTI_DUO_SMALL",
+          "file": "images/pieces/duo_small/pirouetti.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1412,6 +2133,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_PIXEL_DUO",
+          "file": "images/pieces/duo/pixel.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_PIXEL_DUO_SMALL",
+          "file": "images/pieces/duo_small/pixel.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_REILLYCRAIG_BIG",
           "file": "images/pieces/big/reillycraig.png",
           "targetPlatforms": [
@@ -1448,6 +2185,22 @@
           "file": "images/pieces/round_small/reillycraig.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_DUO",
+          "file": "images/pieces/duo/reillycraig.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_REILLYCRAIG_DUO_SMALL",
+          "file": "images/pieces/duo_small/reillycraig.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1492,6 +2245,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_RHOSGFX_DUO",
+          "file": "images/pieces/duo/rhosgfx.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RHOSGFX_DUO_SMALL",
+          "file": "images/pieces/duo_small/rhosgfx.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_RIOHACHA_BIG",
           "file": "images/pieces/big/riohacha.png",
           "targetPlatforms": [
@@ -1528,6 +2297,22 @@
           "file": "images/pieces/round_small/riohacha.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_DUO",
+          "file": "images/pieces/duo/riohacha.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_RIOHACHA_DUO_SMALL",
+          "file": "images/pieces/duo_small/riohacha.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1572,6 +2357,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_SPATIAL_DUO",
+          "file": "images/pieces/duo/spatial.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_SPATIAL_DUO_SMALL",
+          "file": "images/pieces/duo_small/spatial.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_STAUNTY_BIG",
           "file": "images/pieces/big/staunty.png",
           "targetPlatforms": [
@@ -1608,6 +2409,22 @@
           "file": "images/pieces/round_small/staunty.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_DUO",
+          "file": "images/pieces/duo/staunty.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_STAUNTY_DUO_SMALL",
+          "file": "images/pieces/duo_small/staunty.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {
@@ -1652,6 +2469,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_TATIANA_DUO",
+          "file": "images/pieces/duo/tatiana.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TATIANA_DUO_SMALL",
+          "file": "images/pieces/duo_small/tatiana.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_TOTOY_BIG",
           "file": "images/pieces/big/totoy.png",
           "targetPlatforms": [
@@ -1692,6 +2525,22 @@
         },
         {
           "type": "bitmap",
+          "name": "PIECES_TOTOY_DUO",
+          "file": "images/pieces/duo/totoy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_TOTOY_DUO_SMALL",
+          "file": "images/pieces/duo_small/totoy.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
           "name": "PIECES_XKCD_BIG",
           "file": "images/pieces/big/xkcd.png",
           "targetPlatforms": [
@@ -1728,6 +2577,22 @@
           "file": "images/pieces/round_small/xkcd.png",
           "targetPlatforms": [
             "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_DUO",
+          "file": "images/pieces/duo/xkcd.png",
+          "targetPlatforms": [
+            "flint"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_XKCD_DUO_SMALL",
+          "file": "images/pieces/duo_small/xkcd.png",
+          "targetPlatforms": [
+            "flint"
           ]
         },
         {

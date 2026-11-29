@@ -2,7 +2,8 @@
 
 Every piece set in this app is rasterized from the sets Lichess ships in
 [lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece),
-resized and reduced to the Pebble's 64-color palette by
+resized and reduced to the Pebble's 64-color palette (or, for the
+black & white Pebble 2 Duo, redrawn in 1-bit) by
 `tools/build-piece-sets.py`. Authors and licenses are as listed in
 Lichess's [COPYING.md](https://github.com/lichess-org/lila/blob/master/COPYING.md);
 each converted set remains under its original license.

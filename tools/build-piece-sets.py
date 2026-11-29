@@ -18,6 +18,10 @@ these deliberately run a little larger than the board squares):
     small        21px  emery, 19px squares ("everything view")
     round        24px  gabbro, 22px squares
     round_small  18px  gabbro, 17px squares ("everything view")
+    duo          20px  flint, 18px squares (Pebble 2 Duo: 144x168, black & white)
+    duo_small    13px  flint, 12px squares ("everything view")
+
+The flint sheets are 1-bit (black, white, transparent) - see to_1bit.
 
 Writes:
     resources/images/pieces/{big,biggest,small,round,round_small}/<set>.png
@@ -50,7 +54,12 @@ PIECES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'
 
 # (resource suffix, piece px, platform)
 SIZES = [('big', 26, 'emery'), ('biggest', 27, 'emery'), ('small', 21, 'emery'),
-         ('round', 24, 'gabbro'), ('round_small', 18, 'gabbro')]
+         ('round', 24, 'gabbro'), ('round_small', 18, 'gabbro'),
+         ('duo', 20, 'flint'), ('duo_small', 13, 'flint')]
+
+# Which platform macro guards each platform's resource ID tables.
+PLATFORM_GUARDS = {'emery': 'PBL_PLATFORM_EMERY', 'gabbro': 'PBL_PLATFORM_GABBRO',
+                   'flint': 'PBL_PLATFORM_FLINT'}
 
 # (lila directory, author, license) - from lila's COPYING.md. cburnett
 # first since index 0 is the default; append-only after that.
@@ -192,11 +201,65 @@ def quantize(img):
     return img
 
 
-def build_sheet(set_id, px):
+# --- 1-bit sheets (flint) ---------------------------------------------------
+#
+# Plain thresholding falls apart on a black & white screen at these sizes:
+# white pieces' thin outlines break up and black pieces vanish into the
+# dithered dark squares. So each piece is redrawn from its silhouette:
+#   - the silhouette is every pixel at least ALPHA_CUT opaque;
+#   - a light piece is white inside a forced 1px black outline, keeping
+#     only its clearly dark interior lines;
+#   - a dark piece is solid black, keeping only clearly light interior
+#     details;
+#   - every piece gets a 1px white halo, which is what keeps black pieces
+#     (and the white pieces' outlines) readable on the dithered squares.
+# "Light" is judged from the art itself rather than from wX/bX, so a set
+# like "mono" that draws both sides alike stays alike.
+ALPHA_CUT = 96
+WHITE_DETAIL_MAX = 110   # a light piece's interior pixel darker than this stays black
+BLACK_DETAIL_MIN = 170   # a dark piece's interior pixel lighter than this stays white
+ONE_BIT = {'transparent': (0, 0, 0, 0), 'black': (0, 0, 0, 255), 'white': (255, 255, 255, 255)}
+
+
+def to_1bit(img):
+    w, h = img.size
+    px = img.load()
+    solid = [[px[x, y][3] >= ALPHA_CUT for x in range(w)] for y in range(h)]
+
+    def lum(x, y):
+        r, g, b, _ = px[x, y]
+        return (r * 299 + g * 587 + b * 114) // 1000
+
+    def inside(x, y):
+        return 0 <= x < w and 0 <= y < h and solid[y][x]
+
+    opaque = [lum(x, y) for y in range(h) for x in range(w) if solid[y][x]]
+    light_piece = bool(opaque) and sum(opaque) / len(opaque) >= 128
+
+    out = Image.new('RGBA', (w, h), ONE_BIT['transparent'])
+    o = out.load()
+    for y in range(h):
+        for x in range(w):
+            if solid[y][x]:
+                edge = not all(inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                if light_piece:
+                    black = edge or lum(x, y) < WHITE_DETAIL_MAX
+                else:
+                    black = edge or lum(x, y) <= BLACK_DETAIL_MIN
+                o[x, y] = ONE_BIT['black' if black else 'white']
+            elif any(inside(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                o[x, y] = ONE_BIT['white']
+    return out
+
+
+def build_sheet(set_id, px, platform):
     sheet = Image.new('RGBA', (px * 6, px * 2), (0, 0, 0, 0))
     for i, piece in enumerate(PIECES):
-        sheet.paste(load_piece(set_id, piece, px), ((i % 6) * px, (i // 6) * px))
-    return quantize(sheet)
+        img = load_piece(set_id, piece, px)
+        if platform == 'flint':
+            img = to_1bit(img)
+        sheet.paste(img, ((i % 6) * px, (i // 6) * px))
+    return sheet if platform == 'flint' else quantize(sheet)
 
 
 def write_package_json():
@@ -232,7 +295,7 @@ def write_c_header():
     lines += ['    "%s",' % display_name(s) for s, _, _ in PIECE_SETS]
     lines.append('};')
     for size, _, platform in SIZES:
-        guard = 'PBL_ROUND' if platform == 'gabbro' else 'PBL_RECT'
+        guard = PLATFORM_GUARDS[platform]
         lines += ['', '#if defined(%s)' % guard,
                   'static const uint32_t s_piece_set_%s_ids[NUM_PIECE_SETS] = {' % size]
         lines += ['    RESOURCE_ID_%s,' % resource_name(s, size) for s, _, _ in PIECE_SETS]
@@ -254,7 +317,8 @@ def write_credits():
         '',
         'Every piece set in this app is rasterized from the sets Lichess ships in',
         '[lichess-org/lila](https://github.com/lichess-org/lila/tree/master/public/piece),',
-        'resized and reduced to the Pebble\'s 64-color palette by',
+        'resized and reduced to the Pebble\'s 64-color palette (or, for the',
+        'black & white Pebble 2 Duo, redrawn in 1-bit) by',
         '`tools/build-piece-sets.py`. Authors and licenses are as listed in',
         'Lichess\'s [COPYING.md](https://github.com/lichess-org/lila/blob/master/COPYING.md);',
         'each converted set remains under its original license.',
@@ -273,8 +337,8 @@ def main():
         os.makedirs(os.path.join(OUT, size), exist_ok=True)
     for n, (set_id, _, _) in enumerate(PIECE_SETS, 1):
         print('[%2d/%d] %s' % (n, len(PIECE_SETS), set_id))
-        for size, px, _ in SIZES:
-            build_sheet(set_id, px).save(os.path.join(OUT, size, set_id + '.png'), optimize=True)
+        for size, px, platform in SIZES:
+            build_sheet(set_id, px, platform).save(os.path.join(OUT, size, set_id + '.png'), optimize=True)
     write_package_json()
     write_c_header()
     write_js_module()

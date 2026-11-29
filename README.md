@@ -1,5 +1,5 @@
 # [Lichess TV](https://lichess.org/tv) for [Pebble](https://repebble.com/)
-Watch live chess on your wrist! Lichess TV, live broadcasts and streamers' games on a Pebble Time 2 or Pebble Round 2.
+Watch live chess on your wrist! Lichess TV, live broadcasts and streamers' games on a Pebble Time 2, Pebble Round 2 or Pebble 2 Duo.
 
 <p>
   <img src="store/1.2.0/emery/2-views.gif" alt="Switching between the board, info and analysis views" width="200">
@@ -20,12 +20,34 @@ Get it on the [Pebble app store](https://apps.repebble.com/lichess-tv_42e5e2cf8c
 - Pause and step back through earlier moves (hold SELECT)
 - 41 of Lichess's piece sets, 9 board themes, dark/light theme, dimmable backlight
 - Shortcuts: hold UP for the main menu, hold DOWN for settings; double-press SELECT (or flick your wrist, if enabled) to flip the board
+- **Pebble 2 Duo** (black & white, 144x168): a full-width board with dithered dark squares and every piece set redrawn in 1-bit
+- **Plugin**: watchfaces, dashboard tiles and the phone's assistant can show Lichess TV without opening the app - see below
+
+## Plugin
+The app carries a Pebble plugin (`src/plugin/index.js`, declared under `pebble.plugin` in `package.json`) that runs on the phone and serves Lichess data to anything that reads plugin sources:
+
+| Source | Instances | Properties |
+|---|---|---|
+| `lichess/tv` | the game on the channel the app is set to | `name`, `channel`, `players`, `white`, `black`, `white_rating`, `black_rating`, `status`, `live`, `last_move`, `moves`, `speed`, `opening`, `fen`, `started`, `url` |
+| `lichess/channels` | one per TV channel | `name`, `player`, `url` |
+| `lichess/streamers` | one per live Lichess streamer | `name`, `live`, `stream_title`, `service`, `url` |
+| `lichess/broadcasts` | one per running top broadcast | `name`, `round`, `live`, `starts`, `players`, `url` |
+
+Action `set_channel` (`{"channel": "blitz"}`; `best` is Top Rated) sets which channel the app opens on next time.
+
+```js
+// From another app's or watchface's PebbleKit JS:
+Pebble.subscribeToSource({ category: 'lichess', item: 'tv',
+  onData: function (env) { var game = env.instances[0].properties; /* game.players.shortText.text ... */ } });
+```
+
+The plugin shares only `localStorage` with the app's own JS, and both reach the network only through the domains declared in `usesPermissions` (lichess.org, plus stockfish.online and chess-api.com for the optional hosted engines). Plugins need phone app 2.0+ and an SDK 4.44+ build.
 
 ## Building
 Needs the [Pebble SDK](https://developer.repebble.com) (`pebble` tool).
 
 ```sh
-pebble build                            # build for Pebble Time 2 (emery) and Round 2 (gabbro)
+pebble build                            # build for Pebble Time 2 (emery), Round 2 (gabbro) and 2 Duo (flint)
 pebble install --emulator emery         # run in the emulator
 pebble install --phone <phone ip>       # install on your watch through the phone app
 ```
@@ -42,7 +64,7 @@ tools/emu-send.py --emulator emery DarkMode=0 WhiteRating:str=2830
 python3 tools/store-banner.py                # store banner from those screenshots
 ```
 
-- `build-piece-sets.py` writes one sprite sheet per piece set per board size to `resources/images/pieces/{big,biggest,small,round,round_small}/`, plus `src/c/piece_sets.h`, `src/pkjs/piece_sets.js`, the `PIECES_*` entries in `package.json` and the piece credits. Only append new sets to its list - the index is what gets saved on the watch.
+- `build-piece-sets.py` writes one sprite sheet per piece set per board size to `resources/images/pieces/{big,biggest,small,round,round_small,duo,duo_small}/` (the `duo` ones redrawn in 1-bit with a white halo for the Duo's black & white screen), plus `src/c/piece_sets.h`, `src/pkjs/piece_sets.js`, the `PIECES_*` entries in `package.json` and the piece credits. Only append new sets to its list - the index is what gets saved on the watch.
 - `emu-send.py` sends AppMessages by key name. It's the easiest way to test the watch UI, since the emulator can't follow Lichess's never-ending live feeds itself.
 
 ## Project layout
@@ -50,6 +72,7 @@ python3 tools/store-banner.py                # store banner from those screensho
 src/c/lichess-tv.c       the watch app
 src/c/piece_sets.h       piece set table (generated)
 src/pkjs/index.js        phone side: Lichess streams, evals, settings page
+src/plugin/index.js      phone-side plugin serving lichess/* sources to other apps
 src/pkjs/phone_engine.js runs Stockfish in a Web Worker on the phone
 src/pkjs/stockfish_engine.js, qrcode.js, piece_sets.js   bundled/generated modules
 resources/               piece sprite sheets, icons
