@@ -1292,6 +1292,94 @@ function stopWatchingTvGameEnd() {
   s_tvEndGameId = null;
 }
 
+// Opens a long-lived Lichess stream. Returns an object with the subset of
+// the XMLHttpRequest interface the stream code uses (readyState,
+// status, responseText, onreadystatechange, onerror, open, send, abort).
+//
+// Newer Pebble phone apps no longer deliver partial XMLHttpRequest bodies:
+// a stream sits at readyState 1 until it times out, so no game data ever
+// arrives. fetch() with a body reader does deliver each chunk as it comes,
+// so it's used whenever it's available, and the old XMLHttpRequest path
+// is kept for runtimes without it.
+function createStreamRequest() {
+  if (typeof fetch !== 'function' || typeof TextDecoder !== 'function') {
+    return new XMLHttpRequest();
+  }
+
+  var req = {
+    readyState: 0,
+    status: 0,
+    responseText: '',
+    onreadystatechange: null,
+    onerror: null
+  };
+  var url = '';
+  var aborted = false;
+  var reader = null;
+  var controller = (typeof AbortController === 'function') ? new AbortController() : null;
+
+  function setState(state) {
+    req.readyState = state;
+    if (!aborted && typeof req.onreadystatechange === 'function') req.onreadystatechange();
+  }
+
+  function fail(err) {
+    if (aborted) return;
+    console.log('lichess-tv: stream fetch failed: ' + err);
+    setState(4);
+    if (!aborted && typeof req.onerror === 'function') req.onerror(err);
+  }
+
+  req.open = function (method, openUrl) {
+    url = openUrl;
+    setState(1);
+  };
+
+  req.send = function () {
+    var options = { method: 'GET' };
+    if (controller) options.signal = controller.signal;
+    fetch(url, options).then(function (response) {
+      if (aborted) return;
+      req.status = response.status;
+      if (!response.body || typeof response.body.getReader !== 'function') {
+        // No streaming body: read it whole, which only finishes when the
+        // server closes the stream.
+        return response.text().then(function (text) {
+          if (aborted) return;
+          req.responseText = text;
+          setState(3);
+          setState(4);
+        });
+      }
+      reader = response.body.getReader();
+      var decoder = new TextDecoder();
+      var pump = function () {
+        return reader.read().then(function (chunk) {
+          if (aborted) return;
+          if (chunk.done) {
+            req.responseText += decoder.decode();
+            setState(4);
+            return;
+          }
+          req.responseText += decoder.decode(chunk.value, { stream: true });
+          setState(3);
+          return pump();
+        });
+      };
+      return pump();
+    }).catch(fail);
+  };
+
+  req.abort = function () {
+    if (aborted) return;
+    aborted = true;
+    try { if (controller) controller.abort(); } catch (e) {}
+    try { if (reader) reader.cancel(); } catch (e) {}
+  };
+
+  return req;
+}
+
 // Follows one TV game's own stream just to catch its final line. Only the
 // newest chunk of text is scanned each time, and the stream is dropped as
 // soon as the game ends or TV moves on to another game.
@@ -1299,7 +1387,7 @@ function watchTvGameEnd(gameId) {
   if (!gameId || gameId === s_tvEndGameId) return;
   stopWatchingTvGameEnd();
   s_tvEndGameId = gameId;
-  var xhr = new XMLHttpRequest();
+  var xhr = createStreamRequest();
   s_tvEndXhr = xhr;
   var seen = 0;
   xhr.onreadystatechange = function () {
@@ -2286,7 +2374,7 @@ function connectStream() {
   s_streamLineBuffer = '';
 
   console.log('lichess-tv: connecting stream ' + FEED_URL);
-  var xhr = new XMLHttpRequest();
+  var xhr = createStreamRequest();
   s_xhr = xhr;
 
   xhr.onreadystatechange = function () {
