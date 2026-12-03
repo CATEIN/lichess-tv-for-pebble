@@ -1,0 +1,7 @@
+1.4.0
+• A spinning chess piece while switching channels or connecting - it becomes a different piece every turn
+• Lookup player: say a name into the watch and follow that player's games
+• Simpler status bar: just "Lichess TV" (or the player) and the time. Switch back under Settings > Appearance > Status Bar
+• The time now shows in the analysis view too
+• Animated board flip (Settings > Appearance > Animate Flip)
+• Pebble 2 Duo: 25 popular piece sets, clearer white pieces, and a fix for the piece set picker

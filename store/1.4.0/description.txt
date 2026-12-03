@@ -1,0 +1,34 @@
+Watch live chess, on your wrist!
+
+Lichess TV streams live games to your Pebble as they happen: every move, both players' names, titles and ratings, and clocks that count down in real time.
+
+WHAT YOU CAN WATCH
+• Lichess TV - Top Rated, Bullet, Blitz, Rapid, Classical, Chess960 and every variant channel
+• Live broadcasts - pick an over-the-board tournament, then any game in its current round
+• Streamers - follow a live Lichess streamer's current game
+• Lookup player - say a player's name into your watch, pick the match, and follow their games as they start
+
+THREE WAYS TO VIEW A GAME (press DOWN to switch)
+• Board - the full-size board
+• Info - board plus both players, ratings, clocks and head-to-head score
+• Analysis - a smaller board with the players above and below, an evaluation bar, and the engine's top three moves
+
+ANALYSIS
+• Evaluation bar with the score in the middle
+• Optional blue best-move arrow, like on Lichess
+• Evals come from Lichess (broadcasts and cloud analysis), or from Stockfish 19 running on your phone - no account or API key needed
+• Choose which games get an eval bar: TV, broadcasts and/or streamers
+
+MORE
+• Pause the game (hold SELECT) and step back through earlier moves
+• Results at a glance: who won and how - resigned, out of time, checkmate, draw
+• Press UP + DOWN together to flip the board into a QR code of the game - scan it with your phone's camera to open it on Lichess
+• 41 piece sets from Lichess (25 on the Pebble 2 Duo) and 9 board themes, dark or light menus
+• A clean status bar with the current time (or the full status line, if you prefer)
+• Backlight option (off / low / medium / high) for watching in the dark
+• Flip the board with a double press of SELECT (or a wrist flick, if enabled) - the board turns around with a smooth animation
+• Shortcuts: hold UP for the main menu, hold DOWN for settings
+
+Works on Pebble Time 2, Pebble Round 2 and Pebble 2 Duo.
+
+Unofficial app - not made by or affiliated with Lichess.org. Uses the public Lichess API.
