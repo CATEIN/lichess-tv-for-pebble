@@ -710,6 +710,17 @@ var s_lastBroadcastBoard = null;
 
 var MAX_STREAMERS = 20;
 var TARGET_STREAMER_NAME = ''; // username of the streamer currently being watched (STREAM_MODE_GAME)
+// True when TARGET_STREAMER_NAME came from "Lookup player" rather than the
+// live streamer list - only changes the labels ("Player" vs "Streamer").
+var TARGET_IS_PLAYER = false;
+var STORAGE_KEY_STREAMER_IS_PLAYER = 'lichess_tv_streamer_is_player';
+// Usernames behind the last "Lookup player" results, in the order sent to
+// the watch, which picks one by index (MESSAGE_KEY_SelectedPlayer).
+var s_playerSearchResults = [];
+
+function streamerKindLabel() {
+  return TARGET_IS_PLAYER ? 'Player' : 'Streamer';
+}
 
 // --- Move review support ----------------------------------------------
 //
@@ -1262,7 +1273,7 @@ function resultFlagged(side) {
 // "<channel/broadcast/streamer> \u2022 <Lichess TV|Broadcast|Streamer> \u2022 live"
 function currentLiveLabel() {
   var modeLabel = (STREAM_MODE === STREAM_MODE_BROADCAST) ? 'Broadcast'
-    : (STREAM_MODE === STREAM_MODE_GAME) ? 'Streamer' : 'Lichess TV';
+    : (STREAM_MODE === STREAM_MODE_GAME) ? streamerKindLabel() : 'Lichess TV';
   return STATUS_LABEL + ' \u2022 ' + modeLabel + ' \u2022 live';
 }
 
@@ -2155,7 +2166,7 @@ function sendCachedStreamerSnapshot(username) {
     whitePatron: false, blackPatron: false
   };
 
-  sendBoard(snap.fen.split(' ')[0], username + ' \u2022 Streamer \u2022 last game', game, '', {});
+  sendBoard(snap.fen.split(' ')[0], username + ' \u2022 ' + streamerKindLabel() + ' \u2022 last game', game, '', {});
   return true;
 }
 
@@ -2227,7 +2238,7 @@ function applyGameStreamLine(obj) {
     var idleNow = Date.now();
     if (idleNow - s_lastPingSentAt >= KEEPALIVE_PING_MIN_INTERVAL_MS) {
       s_lastPingSentAt = idleNow;
-      sendStatusOnly(STATUS_LABEL + ' \u2022 Streamer \u2022 live');
+      sendStatusOnly(STATUS_LABEL + ' \u2022 ' + streamerKindLabel() + ' \u2022 live');
     }
     return;
   }
@@ -2266,7 +2277,7 @@ function applyGameStreamLine(obj) {
 
   saveStreamerSnapshot(obj.fen, game, extra.LastMoveSAN);
 
-  var statusText = liveStatusText(STATUS_LABEL + ' \u2022 Streamer \u2022 ' + (isTerminal ? 'game over' : 'live'));
+  var statusText = liveStatusText(STATUS_LABEL + ' \u2022 ' + streamerKindLabel() + ' \u2022 ' + (isTerminal ? 'game over' : 'live'));
   sendBoard(boardPart, statusText, game, activeColor, extra);
   s_lastPingSentAt = Date.now();
 }
@@ -2432,7 +2443,9 @@ function sendChannelSwitching(statusText, isBroadcast, isStreamer) {
       'LastMove': '',
       'CheckSquare': -1,
       'BroadcastActive': isBroadcast ? 1 : 0,
-      'StreamerActive': isStreamer ? 1 : 0
+      'StreamerActive': isStreamer ? (TARGET_IS_PLAYER ? 2 : 1) : 0,
+      // The watch spins its loading piece until the next board arrives.
+      'Loading': 1
     },
     function () { /* delivered */ },
     function (err) {
@@ -2755,6 +2768,86 @@ function fetchStreamerList() {
   }
 }
 
+// "Lookup player": turns a dictated name into Lichess usernames with the
+// player autocomplete API and sends the matches to the watch in the
+// streamer-list format. Dictation spells names as words ("Dr Nykterstein"),
+// so spaces and punctuation are dropped first; if that finds nothing, each
+// word is tried on its own. An exact username match is listed first.
+function normalizePlayerQuery(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
+
+function fetchPlayerMatches(term, callback) {
+  if (term.length < 3) { callback([]); return; }
+  var xhr = new XMLHttpRequest();
+  xhr.onreadystatechange = function () {
+    if (xhr.readyState !== 4) return;
+    var found = [];
+    if (xhr.status === 200) {
+      try {
+        var obj = JSON.parse(xhr.responseText || '{}');
+        if (obj && Array.isArray(obj.result)) found = obj.result;
+      } catch (e) {
+        console.log('lichess-tv: player search parse failed: ' + e);
+      }
+    } else {
+      console.log('lichess-tv: player search returned status ' + xhr.status);
+    }
+    callback(found);
+  };
+  xhr.onerror = function () { callback([]); };
+  try {
+    xhr.open('GET', 'https://lichess.org/api/player/autocomplete?object=true&term=' + encodeURIComponent(term), true);
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.send();
+  } catch (e) {
+    callback([]);
+  }
+}
+
+function searchPlayers(query) {
+  var joined = normalizePlayerQuery(query);
+  var words = String(query || '').split(/\s+/).map(normalizePlayerQuery).filter(function (w) {
+    return w.length >= 3 && w !== joined;
+  });
+  var terms = [joined].concat(words);
+  var results = [];
+  var seen = {};
+
+  function add(list) {
+    for (var i = 0; i < list.length && results.length < MAX_STREAMERS; i++) {
+      var p = list[i];
+      var name = p && (p.name || p.id);
+      if (!name) continue;
+      var id = String(p.id || name).toLowerCase();
+      if (seen[id]) continue;
+      seen[id] = true;
+      var entry = { name: name, title: p.title || '' };
+      if (id === joined) results.unshift(entry); else results.push(entry);
+    }
+  }
+
+  function next(i) {
+    if (i >= terms.length || (i > 0 && results.length > 0)) {
+      s_playerSearchResults = results.map(function (r) { return r.name; });
+      console.log('lichess-tv: player search "' + query + '" -> ' + results.length + ' matches');
+      var msgs = [];
+      for (var idx = 0; idx < results.length; idx++) {
+        var label = (results[idx].title ? results[idx].title + ' ' : '') + results[idx].name;
+        msgs.push({ 'StreamerIndex': idx, 'StreamerName': label });
+      }
+      msgs.push({ 'StreamerListDone': 1, 'StreamerCount': results.length });
+      sendQueuedMessages(msgs);
+      return;
+    }
+    fetchPlayerMatches(terms[i], function (found) {
+      add(found);
+      next(i + 1);
+    });
+  }
+  next(0);
+}
+
 // Selects `username` as the streamer to watch and looks up whether
 // they're currently mid-game. Pass isBackgroundRecheck=true for the
 // periodic re-checks scheduleStreamerRecheck() makes while waiting for an
@@ -2762,9 +2855,13 @@ function fetchStreamerList() {
 // whatever's already on screen alone (no resetGameStreamState, no
 // transient "looking up..."/snapshot repaint) rather than treating every
 // poll as a brand new selection.
-function switchToStreamerGame(username, isBackgroundRecheck) {
-  var alreadyOnThisStreamer = (TARGET_STREAMER_NAME === username && STREAM_MODE === STREAM_MODE_GAME);
+function switchToStreamerGame(username, isBackgroundRecheck, isPlayer) {
+  if (!isBackgroundRecheck) isPlayer = !!isPlayer;
+  else isPlayer = TARGET_IS_PLAYER;
+  var alreadyOnThisStreamer = (TARGET_STREAMER_NAME === username && STREAM_MODE === STREAM_MODE_GAME &&
+    TARGET_IS_PLAYER === isPlayer);
   TARGET_STREAMER_NAME = username;
+  TARGET_IS_PLAYER = isPlayer;
   s_streamerWaitingOffline = true;
 
   var showedSnapshot = false;
@@ -2773,6 +2870,7 @@ function switchToStreamerGame(username, isBackgroundRecheck) {
 
     try {
       localStorage.setItem(STORAGE_KEY_STREAMER, username);
+      localStorage.setItem(STORAGE_KEY_STREAMER_IS_PLAYER, isPlayer ? '1' : '');
       // A streamer is now "the thing to resume" instead of a broadcast
       // game or TV channel - see restoreLastStreamer().
       localStorage.removeItem(STORAGE_KEY_BROADCAST_ROUND);
@@ -2787,6 +2885,8 @@ function switchToStreamerGame(username, isBackgroundRecheck) {
     showedSnapshot = sendCachedStreamerSnapshot(username);
     if (!showedSnapshot) {
       sendChannelSwitching(username + ' \u2022 looking up game...', false, true);
+    } else {
+      sendToWatch({ 'StreamerActive': isPlayer ? 2 : 1, 'BroadcastActive': 0 });
     }
   }
 
@@ -2810,7 +2910,7 @@ function switchToStreamerGame(username, isBackgroundRecheck) {
       // up until now) exactly as is rather than switching away, and keep
       // checking back for their next game.
       if (!alreadyOnThisStreamer && !showedSnapshot) {
-        sendStatusOnly(username + ' isn\u2019t playing right now');
+        sendToWatch({ 'StatusText': username + ' isn\u2019t playing right now', 'Loading': 0 });
       }
       scheduleStreamerRecheck();
       return;
@@ -2871,6 +2971,13 @@ Pebble.addEventListener('appmessage', function (e) {
   }
   if (typeof payload.SelectedStreamer !== 'undefined') {
     switchToStreamerGame(payload.SelectedStreamer);
+  }
+  if (typeof payload.PlayerSearch !== 'undefined') {
+    searchPlayers(payload.PlayerSearch);
+  }
+  if (typeof payload.SelectedPlayer !== 'undefined') {
+    var playerName = s_playerSearchResults[parseInt(payload.SelectedPlayer, 10)];
+    if (playerName) switchToStreamerGame(playerName, false, true);
   }
   if (typeof payload.SelectedBroadcast !== 'undefined') {
     BROADCAST_ROUND_ID = payload.SelectedBroadcast;
@@ -3120,8 +3227,10 @@ function restoreLastStreamer(callback) {
   try { username = localStorage.getItem(STORAGE_KEY_STREAMER); } catch (e) {}
   if (!username) { callback(false); return; }
 
-  console.log('lichess-tv: resuming streamer "' + username + '"');
-  switchToStreamerGame(username);
+  var isPlayer = false;
+  try { isPlayer = !!localStorage.getItem(STORAGE_KEY_STREAMER_IS_PLAYER); } catch (e) {}
+  console.log('lichess-tv: resuming ' + (isPlayer ? 'player' : 'streamer') + ' "' + username + '"');
+  switchToStreamerGame(username, false, isPlayer);
   callback(true);
 }
 

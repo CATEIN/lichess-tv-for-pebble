@@ -131,6 +131,8 @@ typedef enum {
 #define PERSIST_KEY_BEST_MOVE_MODE      14
 #define PERSIST_KEY_BACKLIGHT           15   // old on/off switch - read once to migrate
 #define PERSIST_KEY_BACKLIGHT_LEVEL     16
+#define PERSIST_KEY_SIMPLE_STATUS       17
+#define PERSIST_KEY_ANIMATE_FLIP        18
 
 // --- Round (gabbro) layout ----------------------------------------------
 //
@@ -203,6 +205,7 @@ typedef enum {
 #define EVAL_LINES_MAX        3
 // Right-hand column of the everything view: the engine's top lines.
 #define LINES_COLUMN_WIDTH    PBL_IF_ROUND_ELSE(36, 24)
+#define ANALYSIS_TIME_HEIGHT  15   // the time, at the foot of the lines column
 // Best-move arrow, and the first line's text in the right-hand column.
 #define BEST_MOVE_COLOR       GColorBlueMoon
 
@@ -277,6 +280,15 @@ static bool        s_awaiting_stream_check = false;
 // separate from both so re-measuring/scrolling never has to guess which
 // source is active.
 static char      s_status_display[64] = "";
+// Status Bar setting (Appearance). Simple, the default, shows just what's
+// being watched - "Lichess TV", or the streamer/player/broadcast name -
+// with the time on the right; Detailed shows the phone's full status
+// ("Blitz \u2022 Lichess TV \u2022 live"). Messages (results, "switching...",
+// "feed lost") always show in full.
+static bool        s_simple_status = true;
+static bool        s_status_display_simple = false;  // what's on screen now
+static char        s_time_text[8] = "";
+static Layer      *s_analysis_time_layer = NULL;
 static int        s_status_text_width = 0;
 static int        s_status_scroll_offset = 0;
 static bool        s_status_needs_scroll = false;
@@ -460,6 +472,13 @@ static AppTimer *s_up_long_press_timer = NULL;   // same, for UP -> root menu
 
 static bool s_wrist_flick_enabled = false;
 static bool s_board_flipped = false;
+// Animate Flip setting (Appearance, on by default): flipping the board turns
+// it 180 degrees - every piece swings round the centre to its mirrored
+// square, staying upright - instead of jumping.
+#define FLIP_ANIM_MS 520
+static bool       s_animate_flip = true;
+static Animation *s_flip_animation = NULL;
+static int32_t    s_flip_progress = ANIMATION_NORMALIZED_MAX;   // eased, 0..MAX
 
 static char s_last_move[8] = "";
 
@@ -489,12 +508,14 @@ static char s_last_move[8] = "";
 // (.text + .data + .bss) must fit in 64KB - PebbleProcessInfo stores that
 // size in a uint16_t - and this buffer alone would push it over. The heap
 // comes out of the same 128KB app budget, so nothing is lost by it.
-#define MAX_MOVE_HISTORY            64
 #if defined(DUO)
-// The Duo's 64KB app heap can't spare 200 entries (~28KB) on top of the
-// app itself, so its pause ceiling is lower.
-#define MAX_MOVE_HISTORY_PAUSE_CAP  80
+// The Duo's 64KB holds the app's code as well as its heap, so it keeps a
+// shorter history: 40 moves live, 56 while paused (~8KB). With more, the
+// heap left over is too small for the piece set picker's menu.
+#define MAX_MOVE_HISTORY            40
+#define MAX_MOVE_HISTORY_PAUSE_CAP  56
 #else
+#define MAX_MOVE_HISTORY            64
 #define MAX_MOVE_HISTORY_PAUSE_CAP  200
 #endif
 
@@ -589,6 +610,10 @@ static bool s_watching_broadcast = false;
 // sendChannelSwitching message). Drives perform_up_step's UP-button
 // "reopen the streamer list" behavior.
 static bool s_watching_streamer = false;
+// A player found with "Lookup player" rather than picked from the live
+// streamer list (MESSAGE_KEY_StreamerActive == 2). UP then opens the root
+// menu, since there's no list of them to go back to.
+static bool s_watching_player = false;
 
 static int s_check_square = -1;
 
@@ -666,6 +691,8 @@ typedef struct {
 static StreamerListEntry s_streamer_list[MAX_STREAMERS];
 static int  s_streamer_list_count = 0;
 static bool s_streamer_list_loading = false;
+// The streamer list window doubles as the "Lookup player" results list.
+static bool s_streamer_list_is_search = false;
 
 // Live-game list for whichever broadcast round was selected (populated by
 // MESSAGE_KEY_GameIndex/White/Black messages, terminated by
@@ -688,11 +715,49 @@ static bool s_broadcast_games_loading = false;
 // piece_char_to_index), generated along with piece_sets.h by
 // tools/build-piece-sets.py. The 12 pieces are sub-bitmaps that share the
 // sheet's pixel data, so only the selected set is ever in memory.
+// The piece set picker's rows: every set, except on the Duo, which has the
+// subset in s_duo_piece_sets (see DUO_SETS in tools/build-piece-sets.py).
+// Its resource tables are indexed by picker row, not by set.
+static int picker_piece_set_count(void) {
+#if defined(DUO)
+    return NUM_DUO_PIECE_SETS;
+#else
+    return NUM_PIECE_SETS;
+#endif
+}
+
+static int picker_row_to_piece_set(int row) {
+#if defined(DUO)
+    return s_duo_piece_sets[row];
+#else
+    return row;
+#endif
+}
+
+// A set the Duo doesn't have (picked on the phone, or on another watch)
+// falls back to its first row, cburnett.
+static int piece_set_to_picker_row(int piece_set) {
+#if defined(DUO)
+    for (int i = 0; i < NUM_DUO_PIECE_SETS; i++) {
+        if (s_duo_piece_sets[i] == piece_set) return i;
+    }
+    return 0;
+#else
+    return piece_set;
+#endif
+}
+
 static uint32_t small_piece_sheet_resource_id(int piece_set) {
+#if defined(DUO)
+    piece_set = piece_set_to_picker_row(piece_set);
+#endif
     return PBL_IF_ROUND_ELSE(s_piece_set_round_small_ids, s_piece_set_small_ids)[piece_set];
 }
 
 static uint32_t piece_sheet_resource_id(int piece_set) {
+#if defined(DUO)
+    piece_set = piece_set_to_picker_row(piece_set);
+#endif
 #if defined(PBL_ROUND)
     return s_piece_set_round_ids[piece_set];
 #else
@@ -811,6 +876,9 @@ static void apply_player_row_positions(void);
 static void set_wrist_flick_enabled(bool enabled);
 static void open_broadcast_list(void);
 static void open_streamer_list(void);
+#if defined(PBL_MICROPHONE)
+static void start_player_lookup(void);
+#endif
 static void open_current_broadcast_game_list(void);
 static void refresh_status_scroll_state(void);
 static void restart_status_scroll_pass(void);
@@ -953,12 +1021,20 @@ static void refresh_everything_view_chrome(void) {
         layer_set_hidden(s_eval_bar_layer, !show_eval);
         layer_mark_dirty(s_eval_bar_layer);
 
+        int lines_x = board.origin.x + board.size.w + EVAL_BAR_GAP;
+        if (lines_x + LINES_COLUMN_WIDTH > bounds.size.w) lines_x = bounds.size.w - LINES_COLUMN_WIDTH;
+        // The time takes the column's last row; the lines stop above it.
+        int lines_h = board.size.h - ANALYSIS_TIME_HEIGHT - 2;
         if (s_eval_lines_layer) {
-            int lines_x = board.origin.x + board.size.w + EVAL_BAR_GAP;
-            if (lines_x + LINES_COLUMN_WIDTH > bounds.size.w) lines_x = bounds.size.w - LINES_COLUMN_WIDTH;
-            layer_set_frame(s_eval_lines_layer, GRect(lines_x, board.origin.y, LINES_COLUMN_WIDTH, board.size.h));
+            layer_set_frame(s_eval_lines_layer, GRect(lines_x, board.origin.y, LINES_COLUMN_WIDTH, lines_h));
             layer_set_hidden(s_eval_lines_layer, !show_eval);
             layer_mark_dirty(s_eval_lines_layer);
+        }
+        if (s_analysis_time_layer) {
+            layer_set_frame(s_analysis_time_layer, GRect(lines_x, board.origin.y + board.size.h - ANALYSIS_TIME_HEIGHT,
+                LINES_COLUMN_WIDTH, ANALYSIS_TIME_HEIGHT));
+            layer_set_hidden(s_analysis_time_layer, !(s_view_mode == VIEW_EVERYTHING && !s_board_animation));
+            layer_mark_dirty(s_analysis_time_layer);
         }
     }
 
@@ -1372,6 +1448,177 @@ static void draw_chess_face(GContext *ctx, GRect square, SquareKind kind, GBitma
     gbitmap_set_bounds(piece, full);
 }
 
+// --- Loading spinner ------------------------------------------------------
+//
+// While switching channels or (re)connecting to Lichess, a piece from the
+// current set spins about its vertical axis in a card over the board. Each
+// turn swaps to the next piece when the old one is edge-on, so by the time
+// a turn completes it's showing a different piece: K, Q, R, B, N, P,
+// alternating white and black. The spin is drawn one source column at a
+// time - graphics_draw_bitmap_in_rect tiles a 1px-wide bitmap across a
+// wider rect, which stretches it, and skipping columns squeezes it - so it
+// works for every bitmap format, including the Duo's 1-bit sheets.
+#define LOADER_FRAME_MS    40
+#define LOADER_TURN_MS     1000   // one full 360
+#define LOADER_HOLD_MS     300    // facing forward between turns
+#define LOADER_TIMEOUT_MS  45000  // never spin forever if nothing answers
+#define LOADER_PIECE_COUNT 6
+
+static bool      s_loading = false;
+static AppTimer *s_loader_timer = NULL;
+static uint32_t  s_loader_started_ms = 0;
+
+static uint32_t now_ms(void) {
+    time_t secs;
+    uint16_t ms;
+    time_ms(&secs, &ms);
+    return (uint32_t)secs * 1000u + ms;
+}
+
+static void loader_timer_callback(void *data) {
+    s_loader_timer = NULL;
+    if (!s_loading) return;
+    if (now_ms() - s_loader_started_ms > LOADER_TIMEOUT_MS) {
+        s_loading = false;
+    } else {
+        s_loader_timer = app_timer_register(LOADER_FRAME_MS, loader_timer_callback, NULL);
+    }
+    if (s_board_layer) layer_mark_dirty(s_board_layer);
+}
+
+static void start_loading(void) {
+    if (!s_loading) {
+        s_loading = true;
+        s_loader_started_ms = now_ms();
+    }
+    if (!s_loader_timer) {
+        s_loader_timer = app_timer_register(LOADER_FRAME_MS, loader_timer_callback, NULL);
+    }
+    if (s_board_layer) layer_mark_dirty(s_board_layer);
+}
+
+static void stop_loading(void) {
+    if (!s_loading) return;
+    s_loading = false;
+    if (s_loader_timer) {
+        app_timer_cancel(s_loader_timer);
+        s_loader_timer = NULL;
+    }
+    if (s_board_layer) layer_mark_dirty(s_board_layer);
+}
+
+// Sheet index (wK wQ wR wB wN wP / bK ...) for the n-th piece shown.
+static int loader_piece_index(uint32_t n) {
+    int type = (int)(n % LOADER_PIECE_COUNT);
+    return type + ((n % 2) ? 6 : 0);
+}
+
+static void __attribute__((noinline)) draw_loader(GContext *ctx, GRect bounds, const BoardTheme *theme) {
+    GBitmap *probe = s_piece_bitmaps[0];
+    if (!s_piece_sheet || !probe) return;
+    int px = gbitmap_get_bounds(probe).size.w;
+
+    uint32_t elapsed = now_ms() - s_loader_started_ms;
+    uint32_t cycle = LOADER_HOLD_MS + LOADER_TURN_MS;
+    uint32_t turn = elapsed / cycle;
+    uint32_t t = elapsed % cycle;
+
+    int32_t angle = 0;
+    if (t >= LOADER_HOLD_MS) {
+        // Smoothstep ease in and out over the turn, in 1/1024ths.
+        int32_t p = (int32_t)((t - LOADER_HOLD_MS) * 1024 / LOADER_TURN_MS);
+        int32_t eased = p * p * (3 * 1024 - 2 * p) / (1024 * 1024);
+        angle = TRIG_MAX_ANGLE * eased / 1024;
+    }
+    // Swap pieces at the first edge-on moment, so the back of the card and
+    // the last quarter of the turn already show the next piece.
+    bool swapped = angle >= TRIG_MAX_ANGLE / 4;
+    GBitmap *piece = s_piece_bitmaps[loader_piece_index(turn + (swapped ? 1 : 0))];
+    if (!piece) return;
+
+    int32_t cosine = cos_lookup(angle);
+    bool mirrored = cosine < 0;
+    if (mirrored) cosine = -cosine;
+    int width = (int)(px * cosine / TRIG_MAX_RATIO);
+
+    int pad = px / 3 + 2;
+    int card = px + pad * 2;
+    GRect card_rect = GRect(bounds.size.w / 2 - card / 2, bounds.size.h / 2 - card / 2, card, card);
+#if defined(PBL_COLOR)
+    GColor fill = theme->light_color;
+    GColor border = theme->dark_color;
+#else
+    GColor fill = GColorWhite;
+    GColor border = GColorBlack;
+#endif
+    // Drop shadow, then a 2px border, so the card stands off the board.
+    graphics_context_set_fill_color(ctx, GColorBlack);
+    graphics_fill_rect(ctx, GRect(card_rect.origin.x + 2, card_rect.origin.y + 3, card, card), 6, GCornersAll);
+    graphics_context_set_fill_color(ctx, border);
+    graphics_fill_rect(ctx, card_rect, 6, GCornersAll);
+    graphics_context_set_fill_color(ctx, fill);
+    graphics_fill_rect(ctx, grect_inset(card_rect, GEdgeInsets(2)), 4, GCornersAll);
+
+    if (width < 1) return;
+    GRect src = gbitmap_get_bounds(piece);
+    GBitmap *strip = gbitmap_create_as_sub_bitmap(s_piece_sheet,
+        GRect(src.origin.x, src.origin.y, 1, src.size.h));
+    if (!strip) return;
+
+    int left = card_rect.origin.x + card / 2 - width / 2;
+    int top = card_rect.origin.y + pad;
+    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    for (int dx = 0; dx < width; dx++) {
+        int sx = dx * src.size.w / width;
+        if (mirrored) sx = src.size.w - 1 - sx;
+        gbitmap_set_bounds(strip, GRect(src.origin.x + sx, src.origin.y, 1, src.size.h));
+        graphics_draw_bitmap_in_rect(ctx, strip, GRect(left + dx, top, 1, src.size.h));
+    }
+    gbitmap_destroy(strip);
+}
+
+// One frame of the flip: plain squares (a half turn keeps every square's
+// colour), then each piece rotated about the board's centre from where it
+// was before the flip (the mirrored square) towards its new square.
+static void __attribute__((noinline)) draw_flipping_board(GContext *ctx, GRect bounds, int sq_size,
+        GBitmap **pieces, const char *board, const BoardTheme *theme) {
+    for (int rank = 0; rank < 8; rank++) {
+        for (int file = 0; file < 8; file++) {
+            fill_board_square(ctx, GRect(file * sq_size, rank * sq_size, sq_size, sq_size),
+                ((rank + file) % 2 == 0) ? SQUARE_LIGHT : SQUARE_DARK, theme);
+        }
+    }
+
+    int32_t angle = (int32_t)((int64_t)(TRIG_MAX_ANGLE / 2) * s_flip_progress / ANIMATION_NORMALIZED_MAX);
+    // Corners would swing off the board at 45 and 135 degrees, so the turn
+    // pulls everything in towards the centre (to 1/sqrt(2) at those angles).
+    int32_t pull = TRIG_MAX_RATIO - (int32_t)((int64_t)sin_lookup(angle * 2) * 293 / 1000);
+    if (pull > TRIG_MAX_RATIO) pull = TRIG_MAX_RATIO;
+    int32_t c = (int32_t)((int64_t)cos_lookup(angle) * pull / TRIG_MAX_RATIO);
+    int32_t sn = (int32_t)((int64_t)sin_lookup(angle) * pull / TRIG_MAX_RATIO);
+    int half = sq_size * 4;   // the board's centre, in layer coordinates
+
+    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    for (int rank = 0; rank < 8; rank++) {
+        for (int file = 0; file < 8; file++) {
+            int idx = s_board_flipped ? (63 - (rank * 8 + file)) : (rank * 8 + file);
+            int pidx = piece_char_to_index(board[idx]);
+            if (pidx < 0 || !pieces[pidx]) continue;
+
+            // Centre of the square this piece occupied before the flip,
+            // relative to the board's centre, then turned by angle.
+            int ox = (7 - file) * sq_size + sq_size / 2 - half;
+            int oy = (7 - rank) * sq_size + sq_size / 2 - half;
+            int x = half + (int)((ox * c - oy * sn) / TRIG_MAX_RATIO);
+            int y = half + (int)((ox * sn + oy * c) / TRIG_MAX_RATIO);
+
+            GRect bmp = gbitmap_get_bounds(pieces[pidx]);
+            graphics_draw_bitmap_in_rect(ctx, pieces[pidx],
+                GRect(x - bmp.size.w / 2, y - bmp.size.h / 2, bmp.size.w, bmp.size.h));
+        }
+    }
+}
+
 static void board_layer_update_proc(Layer *layer, GContext *ctx) {
     graphics_context_set_compositing_mode(ctx, GCompOpSet);
 
@@ -1400,6 +1647,12 @@ static void board_layer_update_proc(Layer *layer, GContext *ctx) {
 
     int hl_from = -1, hl_to = -1;
     bool show_highlight = get_last_move_squares(active_last_move, &hl_from, &hl_to);
+
+    if (s_flip_animation && !s_qr_shown && !s_qr_animation) {
+        draw_flipping_board(ctx, bounds, sq_size, pieces, active_board, &current_theme);
+        if (s_loading) draw_loader(ctx, bounds, &current_theme);
+        return;
+    }
 
     if (s_qr_size && (s_qr_shown || s_qr_animation)) {
         if (!s_qr_animation) {
@@ -1471,6 +1724,8 @@ static void board_layer_update_proc(Layer *layer, GContext *ctx) {
             graphics_draw_bitmap_in_rect(ctx, pieces[pidx], piece_rect);
         }
     }
+
+    if (s_loading) draw_loader(ctx, bounds, &current_theme);
 }
 
 // Draws s_status_display centered/clipped-with-ellipsis while parked
@@ -1490,6 +1745,20 @@ static void status_layer_update_proc(Layer *layer, GContext *ctx) {
 
     GFont font = fonts_get_system_font(STATUS_FONT_KEY);
     graphics_context_set_text_color(ctx, theme_fg_color());
+
+    if (s_status_display_simple) {
+        GSize time_size = graphics_text_layout_get_content_size(s_time_text, font,
+            GRect(0, 0, bounds.size.w, bounds.size.h), GTextOverflowModeFill, GTextAlignmentRight);
+        int pad = PBL_IF_ROUND_ELSE(0, 4);
+        int time_w = time_size.w + 2;
+        graphics_draw_text(ctx, s_time_text, font,
+            GRect(bounds.size.w - pad - time_w, 0, time_w, bounds.size.h),
+            GTextOverflowModeFill, GTextAlignmentRight, NULL);
+        graphics_draw_text(ctx, s_status_display, font,
+            GRect(pad, 0, bounds.size.w - pad * 2 - time_w - 6, bounds.size.h),
+            GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+        return;
+    }
 
     if (s_status_needs_scroll &&
         (s_status_scroll_phase == MARQUEE_SCROLLING || s_status_scroll_phase == MARQUEE_END_PAUSE)) {
@@ -1566,7 +1835,7 @@ static void refresh_status_scroll_state(void) {
     GSize sz = graphics_text_layout_get_content_size(s_status_display, font,
         GRect(0, 0, 2000, bounds.size.h), GTextOverflowModeFill, GTextAlignmentLeft);
     s_status_text_width = sz.w;
-    s_status_needs_scroll = (s_status_text_width > bounds.size.w);
+    s_status_needs_scroll = !s_status_display_simple && (s_status_text_width > bounds.size.w);
     s_status_scroll_offset = 0;
     s_status_scroll_phase = MARQUEE_PARKED;
 
@@ -1598,24 +1867,84 @@ static void restart_status_scroll_pass(void) {
     layer_mark_dirty(s_status_layer);
 }
 
-static void apply_status_display(const char *text) {
+static void apply_status_display_as(const char *text, bool simple) {
     // The status text gets re-set on every board update (a move, a clock
     // tick's worth of keepalive, etc.) even though the string itself is
     // usually unchanged (e.g. "Blitz \u2022 Lichess TV \u2022 live"). Only
     // touch the scroll state when the text actually changed, so a scroll
     // pass in progress isn't constantly restarted from the beginning by
     // board updates that have nothing to do with the status line.
-    if (strncmp(s_status_display, text, sizeof(s_status_display) - 1) == 0) {
+    if (simple == s_status_display_simple &&
+        strncmp(s_status_display, text, sizeof(s_status_display) - 1) == 0) {
         return;
     }
+    s_status_display_simple = simple;
     strncpy(s_status_display, text, sizeof(s_status_display) - 1);
     s_status_display[sizeof(s_status_display) - 1] = '\0';
     utf8_trim_partial(s_status_display);
     refresh_status_scroll_state();
 }
 
+static void apply_status_display(const char *text) {
+    apply_status_display_as(text, false);
+}
+
+// The Simple status bar's title for a live status line - "<label> \u2022
+// <Lichess TV|Broadcast|Streamer|Player> \u2022 ..." - or false for anything
+// else (a result, "switching...", "feed lost"), which shows in full.
+static bool simple_status_title(const char *status, char *out, size_t out_len) {
+    static const char sep[] = " \u2022 ";
+    const char *first = strstr(status, sep);
+    if (!first) return false;
+    const char *mode = first + strlen(sep);
+    const char *mode_end = strstr(mode, sep);
+    size_t mode_len = mode_end ? (size_t)(mode_end - mode) : strlen(mode);
+
+    if (mode_len == 10 && strncmp(mode, "Lichess TV", 10) == 0) {
+        strncpy(out, "Lichess TV", out_len - 1);
+    } else if ((mode_len == 9 && strncmp(mode, "Broadcast", 9) == 0) ||
+               (mode_len == 8 && strncmp(mode, "Streamer", 8) == 0) ||
+               (mode_len == 6 && strncmp(mode, "Player", 6) == 0)) {
+        size_t n = (size_t)(first - status);
+        if (n > out_len - 1) n = out_len - 1;
+        memcpy(out, status, n);
+        out[n] = '\0';
+        return n > 0;
+    } else {
+        return false;
+    }
+    out[out_len - 1] = '\0';
+    return true;
+}
+
 static void update_status_text(void) {
-    apply_status_display(s_status);
+    char title[48];
+    if (s_simple_status && simple_status_title(s_status, title, sizeof(title))) {
+        apply_status_display_as(title, true);
+    } else {
+        apply_status_display_as(s_status, false);
+    }
+}
+
+static void update_time_text(void) {
+    time_t now = time(NULL);
+    struct tm *t = localtime(&now);
+    strftime(s_time_text, sizeof(s_time_text), clock_is_24h_style() ? "%H:%M" : "%I:%M", t);
+    if (!clock_is_24h_style() && s_time_text[0] == '0') {
+        memmove(s_time_text, s_time_text + 1, strlen(s_time_text));
+    }
+}
+
+static void minute_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
+    update_time_text();
+    if (s_status_layer && s_status_display_simple) layer_mark_dirty(s_status_layer);
+    if (s_analysis_time_layer) layer_mark_dirty(s_analysis_time_layer);
+}
+
+static void set_simple_status(bool simple) {
+    s_simple_status = simple;
+    schedule_settings_save();
+    update_status_text();
 }
 
 static void stream_check_timeout_callback(void *data) {
@@ -1624,6 +1953,7 @@ static void stream_check_timeout_callback(void *data) {
     s_awaiting_stream_check = false;
     snprintf(s_status, sizeof(s_status), "TV feed lost, retrying...");
     if (!s_review_mode) update_status_text();
+    start_loading();
     reset_stale_timer();
 }
 
@@ -1923,14 +2253,48 @@ static void apply_player_row_positions(void) {
 // Flips the board (same effect as SELECT double-click) - fires on a
 // detected wrist-flick tap gesture while set_wrist_flick_enabled(true) has
 // this subscribed via accel_tap_service_subscribe.
-static void accel_tap_handler(AccelAxisType axis, int32_t direction) {
-    reset_inactivity_timer();
+static void flip_animation_update(Animation *animation, const AnimationProgress progress) {
+    s_flip_progress = progress;
+    if (s_board_layer) layer_mark_dirty(s_board_layer);
+}
+
+static void flip_animation_stopped(Animation *animation, bool finished, void *context) {
+    if (s_flip_animation == animation) {
+        s_flip_animation = NULL;
+        s_flip_progress = ANIMATION_NORMALIZED_MAX;
+        if (s_board_layer) layer_mark_dirty(s_board_layer);
+    }
+}
+
+static const AnimationImplementation s_flip_animation_impl = { .update = flip_animation_update };
+
+// SELECT double-click and the wrist flick both land here.
+static void flip_board(void) {
     s_board_flipped = !s_board_flipped;
     apply_player_row_positions();
     snap_player_blocks();
-    if (s_board_layer) {
-        layer_mark_dirty(s_board_layer);
+
+    if (s_flip_animation) {
+        // Flipped again mid-turn: start a fresh turn towards the new side.
+        Animation *old = s_flip_animation;
+        s_flip_animation = NULL;
+        animation_destroy(old);
     }
+    if (s_animate_flip && !s_qr_shown && !s_qr_animation) {
+        s_flip_progress = 0;
+        s_flip_animation = animation_create();
+        animation_set_duration(s_flip_animation, FLIP_ANIM_MS);
+        animation_set_curve(s_flip_animation, AnimationCurveEaseInOut);
+        animation_set_implementation(s_flip_animation, &s_flip_animation_impl);
+        animation_set_handlers(s_flip_animation, (AnimationHandlers) { .stopped = flip_animation_stopped }, NULL);
+        animation_schedule(s_flip_animation);
+    }
+    if (s_board_layer) layer_mark_dirty(s_board_layer);
+}
+
+static void accel_tap_handler(AccelAxisType axis, int32_t direction) {
+    reset_inactivity_timer();
+    flip_board();
 }
 
 static void set_wrist_flick_enabled(bool enabled) {
@@ -2307,6 +2671,14 @@ static void eval_lines_update_proc(Layer *layer, GContext *ctx) {
     }
 }
 
+// The current time at the foot of the analysis view's right-hand column,
+// under the engine lines (shown whether or not evals are on).
+static void analysis_time_update_proc(Layer *layer, GContext *ctx) {
+    GRect bounds = layer_get_bounds(layer);
+    graphics_context_set_text_color(ctx, theme_fg_color());
+    draw_fitted_text(ctx, s_time_text, 0, bounds.size.w, true);
+}
+
 // Eases s_eval_display toward s_eval_white a quarter of the remaining
 // distance per frame, so each new eval slides the bar rather than jumping.
 static void eval_anim_timer_callback(void *data) {
@@ -2487,6 +2859,7 @@ static void in_recv_handler(DictionaryIterator *iter, void *context) {
     if (board_tuple) {
         const char *incoming = board_tuple->value->cstring;
         if (strlen(incoming) == 64) {
+            stop_loading();
             if (memcmp(s_board, incoming, 64) != 0) {
                 // The engine's suggestions were for the old position - drop
                 // them until the phone's eval for this one arrives.
@@ -2550,7 +2923,14 @@ static void in_recv_handler(DictionaryIterator *iter, void *context) {
     }
     if (streamer_active_tuple) {
         s_watching_streamer = (streamer_active_tuple->value->int32 != 0);
+        s_watching_player = (streamer_active_tuple->value->int32 == 2);
         refresh_everything_view_chrome();
+    }
+
+    Tuple *loading_tuple = dict_find(iter, MESSAGE_KEY_Loading);
+    if (loading_tuple) {
+        if (loading_tuple->value->int32 != 0) start_loading();
+        else stop_loading();
     }
 
     bool clock_state_changed = false;
@@ -2593,6 +2973,7 @@ static void in_recv_handler(DictionaryIterator *iter, void *context) {
         if (stream_alive_tuple->value->int32 == 0) {
             snprintf(s_status, sizeof(s_status), "TV feed lost, retrying...");
             if (!s_review_mode) update_status_text();
+            start_loading();
         }
     }
 
@@ -2853,6 +3234,7 @@ static void menu_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, v
 
     snprintf(s_status, sizeof(s_status), "%s \u2022 switching...", label);
     update_status_text();
+    start_loading();
 
     window_stack_remove(s_root_window, false);
     window_stack_pop(true);
@@ -2860,29 +3242,48 @@ static void menu_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, v
 
 // --- Root chooser window ("Lichess TV" / "Live Broadcasts" / "Streamers") -
 
+typedef enum {
+    ROOT_ROW_TV,
+    ROOT_ROW_BROADCASTS,
+    ROOT_ROW_STREAMERS,
+#if defined(PBL_MICROPHONE)
+    ROOT_ROW_LOOKUP_PLAYER,
+#endif
+    ROOT_ROW_SETTINGS,
+    ROOT_ROW_COUNT
+} RootRow;
+
 static uint16_t root_menu_num_rows_callback(MenuLayer *menu_layer, uint16_t section_index, void *data) {
-    return 4;
+    return ROOT_ROW_COUNT;
 }
 
 static void root_menu_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index, void *data) {
     const char *label = "Settings";
-    if (cell_index->row == 0) label = "Lichess TV";
-    else if (cell_index->row == 1) label = "Live Broadcasts";
-    else if (cell_index->row == 2) label = "Streamers";
+    if (cell_index->row == ROOT_ROW_TV) label = "Lichess TV";
+    else if (cell_index->row == ROOT_ROW_BROADCASTS) label = "Live Broadcasts";
+    else if (cell_index->row == ROOT_ROW_STREAMERS) label = "Streamers";
+#if defined(PBL_MICROPHONE)
+    else if (cell_index->row == ROOT_ROW_LOOKUP_PLAYER) label = "Lookup player";
+#endif
     menu_cell_basic_draw(ctx, cell_layer, label, NULL, NULL);
 }
 
 static void root_menu_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *data) {
     reset_inactivity_timer();
-    if (cell_index->row == 0) {
+    if (cell_index->row == ROOT_ROW_TV) {
         s_root_choice = ROOT_CHOICE_TV;
         window_stack_push(s_channel_window, true);
-    } else if (cell_index->row == 1) {
+    } else if (cell_index->row == ROOT_ROW_BROADCASTS) {
         s_root_choice = ROOT_CHOICE_BROADCAST;
         open_broadcast_list();
-    } else if (cell_index->row == 2) {
+    } else if (cell_index->row == ROOT_ROW_STREAMERS) {
         s_root_choice = ROOT_CHOICE_STREAMER;
         open_streamer_list();
+#if defined(PBL_MICROPHONE)
+    } else if (cell_index->row == ROOT_ROW_LOOKUP_PLAYER) {
+        // Not a root choice either: there's no list to reopen with UP.
+        start_player_lookup();
+#endif
     } else {
         // Not a "root choice" - UP should keep going straight to whichever
         // list the user last browsed, not to Settings.
@@ -2948,7 +3349,7 @@ static Layer     *s_picker_preview_layer;
 static const int s_preview_piece_indices[PICKER_PREVIEW_COUNT] = { 0, 1, 4, 6, 7, 10 };
 
 static uint16_t picker_num_rows_callback(MenuLayer *menu_layer, uint16_t section_index, void *data) {
-    return (s_picker_mode == PICKER_PIECE_SET) ? NUM_PIECE_SETS : NUM_THEMES;
+    return (uint16_t)((s_picker_mode == PICKER_PIECE_SET) ? picker_piece_set_count() : (int)NUM_THEMES);
 }
 
 // Draws the strip for list row `row`, centered horizontally, with its
@@ -2962,7 +3363,7 @@ static void picker_draw_preview(GContext *ctx, int width, int y, int row) {
         // than tracking selection changes) keeps exactly one preview set
         // in memory at a time.
         if (s_preview_set != row) {
-            load_piece_sheet(piece_sheet_resource_id(row), &s_preview_sheet, s_preview_pieces);
+            load_piece_sheet(piece_sheet_resource_id(picker_row_to_piece_set(row)), &s_preview_sheet, s_preview_pieces);
             s_preview_set = row;
         }
         pieces = s_preview_pieces;
@@ -2987,7 +3388,7 @@ static void picker_draw_preview(GContext *ctx, int width, int y, int row) {
 }
 
 static const char *picker_row_name(int row) {
-    return (s_picker_mode == PICKER_PIECE_SET) ? s_piece_set_names[row] : s_themes[row].name;
+    return (s_picker_mode == PICKER_PIECE_SET) ? s_piece_set_names[picker_row_to_piece_set(row)] : s_themes[row].name;
 }
 
 #if defined(PBL_ROUND)
@@ -3031,7 +3432,7 @@ static void picker_selection_changed_callback(MenuLayer *menu_layer, MenuIndex n
 static void picker_select_callback(MenuLayer *menu_layer, MenuIndex *cell_index, void *data) {
     reset_inactivity_timer();
     if (s_picker_mode == PICKER_PIECE_SET) {
-        set_piece_set(cell_index->row);
+        set_piece_set(picker_row_to_piece_set(cell_index->row));
     } else {
         set_board_theme(cell_index->row);
     }
@@ -3060,7 +3461,8 @@ static void picker_window_load(Window *window) {
     });
     menu_layer_set_click_config_onto_window(s_picker_menu_layer, window);
     style_menu_layer(s_picker_menu_layer);
-    int current = (s_picker_mode == PICKER_PIECE_SET) ? s_current_piece_set : s_current_theme_index;
+    int current = (s_picker_mode == PICKER_PIECE_SET)
+        ? piece_set_to_picker_row(s_current_piece_set) : s_current_theme_index;
     menu_layer_set_selected_index(s_picker_menu_layer,
         (MenuIndex) { .row = current, .section = 0 }, MenuRowAlignCenter, false);
     layer_add_child(window_layer, menu_layer_get_layer(s_picker_menu_layer));
@@ -3202,6 +3604,8 @@ static void eval_settings_window_unload(Window *window) {
 
 typedef enum {
     APPEARANCE_ROW_THEME = 0,
+    APPEARANCE_ROW_STATUS_BAR,
+    APPEARANCE_ROW_ANIMATE_FLIP,
     APPEARANCE_ROW_PIECE_SET,
 #if defined(PBL_COLOR)
     // Board themes are colors - nothing to pick between in black & white.
@@ -3227,9 +3631,18 @@ static void appearance_draw_row_callback(GContext *ctx, const Layer *cell_layer,
             label = "Theme";
             value = s_dark_mode ? "Dark" : "Light";
             break;
+        case APPEARANCE_ROW_STATUS_BAR:
+            label = "Status Bar";
+            value = s_simple_status ? "Simple (name + time)" : "Detailed";
+            break;
+        case APPEARANCE_ROW_ANIMATE_FLIP:
+            label = "Animate Flip";
+            value = s_animate_flip ? "On" : "Off";
+            break;
         case APPEARANCE_ROW_PIECE_SET:
             label = "Piece Set";
-            value = s_piece_set_names[s_current_piece_set];
+            // The set actually shown (the Duo falls back to cburnett).
+            value = s_piece_set_names[picker_row_to_piece_set(piece_set_to_picker_row(s_current_piece_set))];
             break;
 #if defined(PBL_COLOR)
         case APPEARANCE_ROW_BOARD_THEME:
@@ -3254,6 +3667,13 @@ static void appearance_select_callback(MenuLayer *menu_layer, MenuIndex *cell_in
     switch ((AppearanceRow)cell_index->row) {
         case APPEARANCE_ROW_THEME:
             set_dark_mode(!s_dark_mode);
+            break;
+        case APPEARANCE_ROW_STATUS_BAR:
+            set_simple_status(!s_simple_status);
+            break;
+        case APPEARANCE_ROW_ANIMATE_FLIP:
+            s_animate_flip = !s_animate_flip;
+            schedule_settings_save();
             break;
         case APPEARANCE_ROW_PIECE_SET:
             open_picker(PICKER_PIECE_SET);
@@ -3658,6 +4078,7 @@ static void broadcast_window_unload(Window *window) {
 // afterwards via in_recv_handler as MESSAGE_KEY_StreamerIndex/Name
 // messages, mirroring open_broadcast_list above.
 static void open_streamer_list(void) {
+    s_streamer_list_is_search = false;
     s_streamer_list_count = 0;
     s_streamer_list_loading = true;
     if (s_streamer_menu_layer) menu_layer_reload_data(s_streamer_menu_layer);
@@ -3683,6 +4104,50 @@ static void open_current_streamer_list(void) {
     open_streamer_list();
 }
 
+// --- Lookup player (voice) ------------------------------------------------
+//
+// Dictates a name, sends it as MESSAGE_KEY_PlayerSearch, and shows the
+// matches index.js finds (Lichess's player autocomplete) in the streamer
+// list window. Picking one watches that player's current game, and keeps
+// following them into their next games, like a streamer.
+#if defined(PBL_MICROPHONE)
+static DictationSession *s_dictation_session = NULL;
+static char s_player_query[48];
+
+static void open_player_search(const char *query) {
+    s_streamer_list_is_search = true;
+    s_streamer_list_count = 0;
+    s_streamer_list_loading = true;
+    if (s_streamer_menu_layer) menu_layer_reload_data(s_streamer_menu_layer);
+
+    DictionaryIterator *iter;
+    if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
+        dict_write_cstring(iter, MESSAGE_KEY_PlayerSearch, query);
+        app_message_outbox_send();
+    }
+
+    window_stack_push(s_streamer_window, true);
+}
+
+static void dictation_callback(DictationSession *session, DictationSessionStatus status,
+                               char *transcription, void *context) {
+    if (status != DictationSessionStatusSuccess || !transcription || !transcription[0]) return;
+    strncpy(s_player_query, transcription, sizeof(s_player_query) - 1);
+    s_player_query[sizeof(s_player_query) - 1] = '\0';
+    open_player_search(s_player_query);
+}
+
+static void start_player_lookup(void) {
+    if (!s_dictation_session) {
+        s_dictation_session = dictation_session_create(sizeof(s_player_query), dictation_callback, NULL);
+        if (!s_dictation_session) return;
+        // Names aren't sentences - skip the "did you mean this?" screen.
+        dictation_session_enable_confirmation(s_dictation_session, false);
+    }
+    dictation_session_start(s_dictation_session);
+}
+#endif
+
 static uint16_t streamer_menu_num_rows_callback(MenuLayer *menu_layer, uint16_t section_index, void *data) {
     // Always at least one row so there's somewhere to show "Loading..."
     // or "No streamers live" while/if the real list is empty.
@@ -3691,8 +4156,13 @@ static uint16_t streamer_menu_num_rows_callback(MenuLayer *menu_layer, uint16_t 
 
 static void streamer_menu_draw_row_callback(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index, void *data) {
     if (s_streamer_list_count == 0) {
-        menu_cell_basic_draw(ctx, cell_layer,
-            s_streamer_list_loading ? "Loading Streamers..." : "No streamers live", NULL, NULL);
+        const char *empty_text;
+        if (s_streamer_list_is_search) {
+            empty_text = s_streamer_list_loading ? "Searching..." : "No players found";
+        } else {
+            empty_text = s_streamer_list_loading ? "Loading Streamers..." : "No streamers live";
+        }
+        menu_cell_basic_draw(ctx, cell_layer, empty_text, NULL, NULL);
         return;
     }
     menu_cell_basic_draw(ctx, cell_layer, s_streamer_list[cell_index->row].name, NULL, NULL);
@@ -3719,12 +4189,19 @@ static void streamer_menu_select_callback(MenuLayer *menu_layer, MenuIndex *cell
 
     DictionaryIterator *iter;
     if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
-        dict_write_cstring(iter, MESSAGE_KEY_SelectedStreamer, e->name);
+        // Search results go back as an index: their rows carry the
+        // player's title too ("GM Name"), which isn't part of the username.
+        if (s_streamer_list_is_search) {
+            dict_write_int32(iter, MESSAGE_KEY_SelectedPlayer, cell_index->row);
+        } else {
+            dict_write_cstring(iter, MESSAGE_KEY_SelectedStreamer, e->name);
+        }
         app_message_outbox_send();
     }
 
     snprintf(s_status, sizeof(s_status), "%s \u2022 connecting...", e->name);
     update_status_text();
+    start_loading();
 
     // s_streamer_window is the currently-active top window (this click
     // handler is running inside it) - unlike s_channel_window/s_root_window
@@ -3799,6 +4276,7 @@ static void game_menu_select_callback(MenuLayer *menu_layer, MenuIndex *cell_ind
 
     snprintf(s_status, sizeof(s_status), "%s \u2013 %s \u2022 connecting...", e->white, e->black);
     update_status_text();
+    start_loading();
 
     window_stack_remove(s_broadcast_window, false);
     window_stack_remove(s_channel_window, false);
@@ -4027,6 +4505,8 @@ static void perform_up_step(void) {
     // channel/game list over them, and BACK returns to the view unchanged.
     } else if (s_watching_broadcast) {
         open_current_broadcast_game_list();
+    } else if (s_watching_player) {
+        window_stack_push(s_root_window, true);
     } else if (s_watching_streamer) {
         open_current_streamer_list();
     } else if (s_root_choice == ROOT_CHOICE_NONE) {
@@ -4260,12 +4740,7 @@ static void main_select_long_click_handler(ClickRecognizerRef recognizer, void *
 
 static void main_select_double_click_handler(ClickRecognizerRef recognizer, void *context) {
     reset_inactivity_timer();
-    s_board_flipped = !s_board_flipped;
-    apply_player_row_positions();
-    snap_player_blocks();
-    if (s_board_layer) {
-        layer_mark_dirty(s_board_layer);
-    }
+    flip_board();
 }
 
 static void main_click_config_provider(void *context) {
@@ -4299,7 +4774,7 @@ static void main_window_load(Window *window) {
 #endif
     layer_set_update_proc(s_status_layer, status_layer_update_proc);
     layer_add_child(window_layer, s_status_layer);
-    apply_status_display(s_status);
+    update_status_text();
 
     // Added before the board so the board covers them in the board view.
     s_black_info_layer = layer_create(player_block_frame(bounds, s_view_mode, black_block_slot()));
@@ -4413,6 +4888,11 @@ static void main_window_load(Window *window) {
     layer_set_hidden(s_eval_lines_layer, true);
     layer_add_child(window_layer, s_eval_lines_layer);
 
+    s_analysis_time_layer = layer_create(GRect(0, 0, LINES_COLUMN_WIDTH, 0)); // placed by refresh_everything_view_chrome
+    layer_set_update_proc(s_analysis_time_layer, analysis_time_update_proc);
+    layer_set_hidden(s_analysis_time_layer, true);
+    layer_add_child(window_layer, s_analysis_time_layer);
+
     s_board_layer = layer_create(board_frame_for_view(bounds, s_view_mode));
     layer_set_update_proc(s_board_layer, board_layer_update_proc);
     layer_add_child(window_layer, s_board_layer);
@@ -4451,6 +4931,8 @@ static void main_window_unload(Window *window) {
     layer_destroy(s_eval_bar_layer);
     s_eval_bar_layer = NULL;
     layer_destroy(s_eval_lines_layer);
+    layer_destroy(s_analysis_time_layer);
+    s_analysis_time_layer = NULL;
     s_eval_lines_layer = NULL;
     layer_destroy(s_black_info_layer);
     layer_destroy(s_white_info_layer);
@@ -4490,6 +4972,13 @@ static void __attribute__((noinline)) init(void) {
     if (persist_exists(PERSIST_KEY_DARK_MODE)) {
         s_dark_mode = persist_read_bool(PERSIST_KEY_DARK_MODE);
     }
+    if (persist_exists(PERSIST_KEY_SIMPLE_STATUS)) {
+        s_simple_status = persist_read_bool(PERSIST_KEY_SIMPLE_STATUS);
+    }
+    if (persist_exists(PERSIST_KEY_ANIMATE_FLIP)) {
+        s_animate_flip = persist_read_bool(PERSIST_KEY_ANIMATE_FLIP);
+    }
+    update_time_text();
 
     if (persist_exists(PERSIST_KEY_BACKLIGHT_LEVEL)) {
         int level = persist_read_int(PERSIST_KEY_BACKLIGHT_LEVEL);
@@ -4614,8 +5103,10 @@ static void __attribute__((noinline)) init(void) {
     reset_inactivity_timer();
 
     window_stack_push(s_main_window, true);
+    start_loading();   // until the phone's first board arrives
 
     app_focus_service_subscribe(app_focus_handler);
+    tick_timer_service_subscribe(MINUTE_UNIT, minute_tick_handler);
     apply_backlight();
 }
 
@@ -4626,6 +5117,8 @@ static void save_settings(void) {
     persist_int_if_changed(PERSIST_KEY_INACTIVITY_TIMEOUT, (int)s_inactivity_timeout_min);
     persist_int_if_changed(PERSIST_KEY_ROOT_CHOICE, (int)s_root_choice);
     persist_bool_if_changed(PERSIST_KEY_DARK_MODE, s_dark_mode);
+    persist_bool_if_changed(PERSIST_KEY_SIMPLE_STATUS, s_simple_status);
+    persist_bool_if_changed(PERSIST_KEY_ANIMATE_FLIP, s_animate_flip);
     persist_int_if_changed(PERSIST_KEY_PIECE_SET, s_current_piece_set);
     persist_int_if_changed(PERSIST_KEY_EVAL_FLAGS, s_eval_flags);
     persist_int_if_changed(PERSIST_KEY_EVAL_ENGINE, s_eval_engine);
@@ -4635,6 +5128,11 @@ static void save_settings(void) {
 
 static void __attribute__((noinline)) deinit(void) {
     app_focus_service_unsubscribe();
+    tick_timer_service_unsubscribe();
+    if (s_loader_timer) app_timer_cancel(s_loader_timer);
+#if defined(PBL_MICROPHONE)
+    if (s_dictation_session) dictation_session_destroy(s_dictation_session);
+#endif
 #if defined(PBL_BW)
     destroy_board_patterns();
 #endif
@@ -4692,6 +5190,11 @@ static void __attribute__((noinline)) deinit(void) {
     }
     if (s_board_animation) {
         animation_destroy((Animation*)s_board_animation);
+    }
+    if (s_flip_animation) {
+        Animation *flip = s_flip_animation;
+        s_flip_animation = NULL;
+        animation_destroy(flip);
     }
     if (s_qr_animation) {
         animation_destroy(s_qr_animation);

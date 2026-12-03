@@ -57,6 +57,32 @@ SIZES = [('big', 26, 'emery'), ('biggest', 27, 'emery'), ('small', 21, 'emery'),
          ('round', 24, 'gabbro'), ('round_small', 18, 'gabbro'),
          ('duo', 20, 'flint'), ('duo_small', 13, 'flint')]
 
+# The Duo's 1-bit screen gets the most popular sets that still read at 20px
+# and 13px in black and white. Left out: gimmicks (disguised, letter, mono,
+# xkcd...) and sets that stay muddy (firi, pixel). Order follows PIECE_SETS.
+DUO_SETS = ('cburnett', 'alpha', 'california', 'cardinal', 'celtic', 'chess7',
+            'chessnut', 'companion', 'dubrovny', 'fantasy', 'fresca', 'gioco',
+            'governor', 'icpieces', 'kosal', 'leipzig', 'maestro', 'merida',
+            'mpchess', 'pirouetti', 'reillycraig', 'riohacha', 'spatial',
+            'staunty', 'tatiana')
+
+
+def sets_for(platform):
+    return [s for s in PIECE_SETS if platform != 'flint' or s[0] in DUO_SETS]
+
+
+# On the Duo every white piece is rebuilt from its black piece's silhouette
+# (see white_from_black): thin white-piece outlines fill in solid at 20px.
+# cburnett keeps its own white king, rook, knight and pawn, which convert
+# cleanly, and gets hand-tuned details for the queen and bishop: rows whose
+# inside is filled black, and single black pixels, per size.
+DUO_WHITE_DETAILS = {
+    20: {'wQ': {'rows': [15], 'pixels': []},
+         'wB': {'rows': [11], 'pixels': [(9, 7), (10, 7), (9, 8), (10, 8)]}},
+    13: {'wQ': {'rows': [], 'pixels': []},
+         'wB': {'rows': [7], 'pixels': [(6, 5)]}},
+}
+
 # Which platform macro guards each platform's resource ID tables.
 PLATFORM_GUARDS = {'emery': 'PBL_PLATFORM_EMERY', 'gabbro': 'PBL_PLATFORM_GABBRO',
                    'flint': 'PBL_PLATFORM_FLINT'}
@@ -252,13 +278,47 @@ def to_1bit(img):
     return out
 
 
+def white_from_black(black, details):
+    """A white piece in the black piece's outline: cburnett's white queen and
+    bishop are made of 1px lines at 20px, which the 1-bit outline turns
+    almost solid black. The black piece's silhouette is bolder, so keep its
+    edge black, make its inside white, and add back a few details."""
+    w, h = black.size
+    px = black.load()
+    solid = [[px[x, y] == ONE_BIT['black'] for x in range(w)] for y in range(h)]
+
+    def inside(x, y):
+        return 0 <= x < w and 0 <= y < h and solid[y][x]
+
+    out = black.copy()
+    o = out.load()
+    for y in range(h):
+        for x in range(w):
+            if not solid[y][x]:
+                continue
+            edge = not all(inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            black_px = edge or y in details['rows'] or (x, y) in details['pixels']
+            o[x, y] = ONE_BIT['black' if black_px else 'white']
+    return out
+
+
 def build_sheet(set_id, px, platform):
     sheet = Image.new('RGBA', (px * 6, px * 2), (0, 0, 0, 0))
+    images = {}
     for i, piece in enumerate(PIECES):
         img = load_piece(set_id, piece, px)
         if platform == 'flint':
             img = to_1bit(img)
-        sheet.paste(img, ((i % 6) * px, (i // 6) * px))
+        images[piece] = img
+    if platform == 'flint':
+        if set_id == 'cburnett':
+            fixes = DUO_WHITE_DETAILS[px]
+        else:
+            fixes = {p: {'rows': [], 'pixels': []} for p in PIECES[:6]}
+        for piece, details in fixes.items():
+            images[piece] = white_from_black(images['b' + piece[1]], details)
+    for i, piece in enumerate(PIECES):
+        sheet.paste(images[piece], ((i % 6) * px, (i // 6) * px))
     return sheet if platform == 'flint' else quantize(sheet)
 
 
@@ -271,12 +331,21 @@ def write_package_json():
     sheets = []
     for set_id, _, _ in PIECE_SETS:
         for size, _, platform in SIZES:
-            sheets.append({
+            if set_id not in [s for s, _, _ in sets_for(platform)]:
+                continue
+            sheet = {
                 'type': 'bitmap',
                 'name': resource_name(set_id, size),
                 'file': 'images/pieces/%s/%s.png' % (size, set_id),
                 'targetPlatforms': [platform],
-            })
+            }
+            if platform == 'flint':
+                # Stored already decoded: decoding a PNG needs a scratch
+                # buffer the Duo's heap can't spare once the app is running,
+                # so switching sets there failed. 2 bits: black, white, clear.
+                sheet['memoryFormat'] = '2BitPalette'
+                sheet['storageFormat'] = 'pbi'
+            sheets.append(sheet)
     pkg['pebble']['resources']['media'] = sheets + keep
     with open(path, 'w') as f:
         json.dump(pkg, f, indent=2, ensure_ascii=False)
@@ -294,11 +363,20 @@ def write_c_header():
     ]
     lines += ['    "%s",' % display_name(s) for s, _, _ in PIECE_SETS]
     lines.append('};')
+    indices = {s: i for i, (s, _, _) in enumerate(PIECE_SETS)}
+    lines += ['', '#if defined(PBL_PLATFORM_FLINT)',
+              '// The Duo has a subset of the sets: their indices, in picker order.',
+              '#define NUM_DUO_PIECE_SETS %d' % len(DUO_SETS),
+              'static const uint8_t s_duo_piece_sets[NUM_DUO_PIECE_SETS] = {']
+    lines += ['    %d,  // %s' % (indices[s], s) for s, _, _ in sets_for('flint')]
+    lines += ['};', '#endif']
     for size, _, platform in SIZES:
         guard = PLATFORM_GUARDS[platform]
+        sets = sets_for(platform)
+        count = 'NUM_PIECE_SETS' if len(sets) == len(PIECE_SETS) else 'NUM_DUO_PIECE_SETS'
         lines += ['', '#if defined(%s)' % guard,
-                  'static const uint32_t s_piece_set_%s_ids[NUM_PIECE_SETS] = {' % size]
-        lines += ['    RESOURCE_ID_%s,' % resource_name(s, size) for s, _, _ in PIECE_SETS]
+                  'static const uint32_t s_piece_set_%s_ids[%s] = {' % (size, count)]
+        lines += ['    RESOURCE_ID_%s,' % resource_name(s, size) for s, _, _ in sets]
         lines += ['};', '#endif']
     open(os.path.join(ROOT, 'src', 'c', 'piece_sets.h'), 'w').write('\n'.join(lines) + '\n')
 
@@ -327,7 +405,9 @@ def write_credits():
         '|---|---|---|',
     ]
     lines += ['| %s | %s | %s |' % (display_name(s), a, l) for s, a, l in PIECE_SETS]
-    lines += ['', '`shahi-ivory-brown` is not included: its license forbids derivative',
+    lines += ['', 'The Pebble 2 Duo has %s, each redrawn in 1-bit with its white pieces' % ', '.join(display_name(s) for s in DUO_SETS),
+              'traced from the black pieces\' outlines.',
+              '', '`shahi-ivory-brown` is not included: its license forbids derivative',
               'or modified versions.']
     open(os.path.join(OUT, 'CREDITS.md'), 'w').write('\n'.join(lines) + '\n')
 
@@ -338,7 +418,12 @@ def main():
     for n, (set_id, _, _) in enumerate(PIECE_SETS, 1):
         print('[%2d/%d] %s' % (n, len(PIECE_SETS), set_id))
         for size, px, platform in SIZES:
-            build_sheet(set_id, px, platform).save(os.path.join(OUT, size, set_id + '.png'), optimize=True)
+            path = os.path.join(OUT, size, set_id + '.png')
+            if set_id not in [s for s, _, _ in sets_for(platform)]:
+                if os.path.exists(path):
+                    os.remove(path)
+                continue
+            build_sheet(set_id, px, platform).save(path, optimize=True)
     write_package_json()
     write_c_header()
     write_js_module()

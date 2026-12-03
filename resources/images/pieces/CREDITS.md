@@ -52,5 +52,8 @@ each converted set remains under its original license.
 | Totoy | Kosal Sen | CC BY 4.0 |
 | Xkcd | Randall Munroe | CC BY-NC-SA 2.5 |
 
+The Pebble 2 Duo has Cburnett, Alpha, California, Cardinal, Celtic, Chess7, Chessnut, Companion, Dubrovny, Fantasy, Fresca, Gioco, Governor, Icpieces, Kosal, Leipzig, Maestro, Merida, Mpchess, Pirouetti, Reillycraig, Riohacha, Spatial, Staunty, Tatiana, each redrawn in 1-bit with its white pieces
+traced from the black pieces' outlines.
+
 `shahi-ivory-brown` is not included: its license forbids derivative
 or modified versions.

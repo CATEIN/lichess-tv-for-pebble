@@ -11,6 +11,7 @@ Get it on the [Pebble app store](https://apps.repebble.com/lichess-tv_42e5e2cf8c
 
 ## Features
 - **Lichess TV** (every channel), **live broadcasts** (pick a tournament, then a game) and **streamers**' current games
+- **Lookup player**: say a name into the watch (main menu), pick the match, and follow that player's games as they start
 - Every move as it happens, with names, titles, ratings, head-to-head score and live clocks
 - Three views, switched with DOWN: board, board + player info, and an **analysis view** with the players above and below a smaller board, an **eval bar** and the engine's **top 3 moves**
 - **Best-move arrow**, like on Lichess (on / analysis view only / off)
@@ -18,9 +19,10 @@ Get it on the [Pebble app store](https://apps.repebble.com/lichess-tv_42e5e2cf8c
 - **Game results** next to each rating: who won and how (resigned, out of time, checkmate, draw...)
 - **UP + DOWN** flips every square of the board around, one after another, into a **QR code** of the game - scan it to open the game on your phone
 - Pause and step back through earlier moves (hold SELECT)
+- A spinning-piece loader while switching channels or connecting: each turn ends on a different piece
 - 41 of Lichess's piece sets, 9 board themes, dark/light theme, dimmable backlight
 - Shortcuts: hold UP for the main menu, hold DOWN for settings; double-press SELECT (or flick your wrist, if enabled) to flip the board
-- **Pebble 2 Duo** (black & white, 144x168): a full-width board with dithered dark squares and every piece set redrawn in 1-bit
+- **Pebble 2 Duo** (black & white, 144x168): a full-width board with dithered dark squares and 25 of the most popular piece sets redrawn in 1-bit
 - **Plugin**: watchfaces, dashboard tiles and the phone's assistant can show Lichess TV without opening the app - see below
 
 ## Plugin
@@ -64,7 +66,7 @@ tools/emu-send.py --emulator emery DarkMode=0 WhiteRating:str=2830
 python3 tools/store-banner.py                # store banner from those screenshots
 ```
 
-- `build-piece-sets.py` writes one sprite sheet per piece set per board size to `resources/images/pieces/{big,biggest,small,round,round_small,duo,duo_small}/` (the `duo` ones redrawn in 1-bit with a white halo for the Duo's black & white screen), plus `src/c/piece_sets.h`, `src/pkjs/piece_sets.js`, the `PIECES_*` entries in `package.json` and the piece credits. Only append new sets to its list - the index is what gets saved on the watch.
+- `build-piece-sets.py` writes one sprite sheet per piece set per board size to `resources/images/pieces/{big,biggest,small,round,round_small,duo,duo_small}/` (the `duo` ones only for the sets in `DUO_SETS`, redrawn in 1-bit with a white halo and stored pre-decoded for the Duo's black & white screen and small heap), plus `src/c/piece_sets.h`, `src/pkjs/piece_sets.js`, the `PIECES_*` entries in `package.json` and the piece credits. Only append new sets to its list - the index is what gets saved on the watch.
 - `emu-send.py` sends AppMessages by key name. It's the easiest way to test the watch UI, since the emulator can't follow Lichess's never-ending live feeds itself.
 
 ## Project layout
@@ -90,5 +92,4 @@ Uses the public [Lichess API](https://lichess.org/api). Unofficial - not made by
 
 ## Notes
 Things I still want to add:
-- say a player name into the watch, start watching their TV feed
 - "login" via users pasting an API token in settings
