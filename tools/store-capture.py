@@ -1,7 +1,7 @@
 """Captures the store screenshots and GIFs from a running emulator.
 
 Run with the pebble-tool Python (it has Pillow and the SDK's colour table):
-    ~/.local/share/uv/tools/pebble-tool/bin/python tools/store-capture.py emery|gabbro
+    ~/.local/share/uv/tools/pebble-tool/bin/python tools/store-capture.py emery|gabbro|flint
 The app must already be installed and open on that emulator. Writes
 store/<version>/<platform>/*.png|gif. Frames are grabbed through the QEMU
 monitor (~30fps), mapped back to the Pebble palette and through the SDK's
@@ -66,12 +66,15 @@ def grab_raw(port, path):
     return None
 
 
-def process(path, round_display):
+def process(path, round_display, black_and_white=False):
     """Emulator frame -> Pebble palette -> LCD colours. The emulator dims
     its framebuffer when the backlight is off (white = ~100) and not when
-    it's on (a button press lights it), so scale by the frame's own peak."""
+    it's on (a button press lights it), so scale by the frame's own peak.
+    Black-and-white screens (flint) are thresholded to pure black/white."""
     im = Image.open(path).convert('RGB')
     peak = max(hi for lo, hi in im.getextrema()) or 255
+    if black_and_white:
+        return im.convert('L').point(lambda v: 255 if v * 2 >= peak else 0).convert('RGB')
     lut = [LEVELS[min(3, int(v * 3.0 / peak + 0.5))] for v in range(256)]
     im = im.point(lut * 3)
     data = [COLOURS.get(p, p) for p in im.get_flattened_data()]
@@ -88,9 +91,11 @@ def process(path, round_display):
 class Watch:
     def __init__(self, platform):
         self.platform = platform
-        info = json.load(open('/tmp/pb-emulator.json'))[platform]['4.33.1']
+        versions = json.load(open('/tmp/pb-emulator.json'))[platform]
+        info = versions[sorted(versions)[-1]]
         self.port = info['qemu']['monitor']
         self.round = platform == 'gabbro'
+        self.bw = platform == 'flint'
         self.tmp = os.path.join(tempfile.gettempdir(), 'lichess-tv-store-frames')
         os.makedirs(self.tmp, exist_ok=True)
 
@@ -109,7 +114,7 @@ class Watch:
 
     def still(self, name):
         raw = grab_raw(self.port, os.path.join(self.tmp, 'still.ppm'))
-        im = process(raw, self.round)
+        im = process(raw, self.round, self.bw)
         path = os.path.join(OUT, self.platform, name + '.png')
         os.makedirs(os.path.dirname(path), exist_ok=True)
         im.save(path)
@@ -136,7 +141,7 @@ class Watch:
         t.start()
         actions()
         t.join()
-        frames = [(ts, process(p, self.round)) for ts, p in frames]
+        frames = [(ts, process(p, self.round, self.bw)) for ts, p in frames]
 
         # Collapse runs of identical frames into one longer frame.
         out, times = [], []
@@ -237,18 +242,19 @@ def main():
     w.button('click', 'back')
     time.sleep(1.5)
 
-    # 6. Piece set picker (Settings > Appearance > Piece Set), on Fantasy.
+    # 6. Piece set picker (Settings > Appearance > Piece Set), on Fantasy -
+    # row 13 of all the sets, row 9 of the Duo's (DUO_SETS).
     w.hold('down')
     time.sleep(1)
     w.button('click', 'down')        # Backlight -> Appearance
     time.sleep(0.4)
     w.button('click', 'select')
     time.sleep(0.8)
-    w.button('click', 'down')        # Theme -> Piece Set
+    w.button('click', 'down', '--repeat', '3', '--interval', '150')   # Theme, Status Bar, Animate Flip -> Piece Set
     time.sleep(0.4)
     w.button('click', 'select')
     time.sleep(1)
-    w.button('click', 'down', '--repeat', '13', '--interval', '150')
+    w.button('click', 'down', '--repeat', '9' if w.platform == 'flint' else '13', '--interval', '150')
     time.sleep(1.2)
     w.still('6-piece-sets')
     for _ in range(3):
